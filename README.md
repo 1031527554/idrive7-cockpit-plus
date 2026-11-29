@@ -61,7 +61,7 @@
 
 > [!IMPORTANT]
 > - 切勿卸载 **`mgu-store`** 和 **`mgu-deploy`**。
-> - 如果此前曾通过其他源安装过 `cluster-render` / `waze-on-cluster`，请在 MGU Store 的 **Sources** 中**暂时仅保留 `Hyperionism/idrive7-cockpit-plus` 一个包含这些组件的源**再点击更新，即可平滑升级至 `cluster-render 2.9.8` 与 `waze-on-cluster 2.9.4`。
+> - 如果此前曾通过其他源安装过 `cluster-render（仪表盘渲染器）` / `waze-on-cluster（地图仪表显示）`，请在 MGU Store 的 **Sources** 中**暂时仅保留 `Hyperionism/idrive7-cockpit-plus` 这一个包含这些组件的源，删除应用商店自带的默认源：robertnisipeanu/idrive-apps，装好之后再加回来。当后面遇到无法更新本应用的情况时，重复操作删掉这个源就行**再点击更新，即可平滑升级至 `cluster-render 2.9.8` 与 `waze-on-cluster 2.9.4`。
 
 ### 本地构建、测试与桌面模拟器
 
