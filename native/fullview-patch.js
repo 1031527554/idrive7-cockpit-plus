@@ -15,12 +15,12 @@ const path = require('path');
 
 const UPSTREAM_PINS = {
   idriveAppsRepo: 'robertnisipeanu/idrive-apps',
-  idriveAppsCommit: '9da968c8644ef4f6bcce174b0836f9f24d8db7fb',
+  idriveAppsCommit: '1ad0d6d43e255815f09759a58179891f4de921ae',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
-  mguStoreCommit: '37702a880f1ed5fd346f4c944127fb276920be9c',
-  clusterRenderVersion: '2.9.9',
-  wazeOnClusterVersion: '2.9.5',
-  robertnWazeAppVersion: '0.6.17',
+  mguStoreCommit: '92de68eb324bbfea0ea0ce6c592e94129d29a341',
+  clusterRenderVersion: '2.10.0',
+  wazeOnClusterVersion: '2.10.0',
+  robertnWazeAppVersion: '0.6.20',
   mguRenderVersion: '0.6.26'
 };
 
@@ -657,7 +657,7 @@ function patchIdriveApps(rootDir) {
   if (patchd.indexOf('COCKPIT_FULLVIEW_RES') === -1) {
     patchd = replaceExactOrThrow(
       patchd,
-      'function planArgs(panel, mode, unproven) {',
+      'function planArgs(panel, mode) {',
       [
         'function cockpitFullviewResArgs() {',
         '    try {',
@@ -677,8 +677,8 @@ function patchIdriveApps(rootDir) {
     );
     patchd = replaceExactOrThrow(
       patchd,
-      "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []);",
-      "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []).concat(panel === 'high' ? cockpitFullviewResArgs() : []);",
+      "    var args = ['--panel', panel, '--coding', CODING];",
+      "    var args = ['--panel', panel, '--coding', CODING].concat(panel === 'high' ? cockpitFullviewResArgs() : []);",
       'patch/patchd.js args'
     );
     if (patchd.indexOf('var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args : null;') !== -1) {
