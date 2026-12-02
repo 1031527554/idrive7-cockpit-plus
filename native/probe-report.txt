@@ -1,0 +1,29 @@
+targets=28 missing=0
+OK    kit/map_geometry.h  |  constexpr uint32_t kMapAreaHeight = 480;
+OK    kit/map_geometry.cpp  |  if (tex_w > kMapAreaWidth || tex_h > kMapAreaHeight) return "texture larger than
+OK    src/video_layer.h VideoEdge  |  struct VideoEdge { uint32_t top = 0, bottom = 0, fade = 0, dim = 0, blur = 0; bo
+OK    src/video_layer.h mask shader decls  |  extern const char *const kEdgeAtlasFragmentShader; extern const char *const kEdg
+OK    src/video_layer.h set_edge decl  |  bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect);
+OK    src/video_layer.h set_mask  |   void make_edge_quads(); void drop_edge_quads();
+OK    src/video_layer.cpp mask shaders  |  VideoLayer::VideoLayer(uint32_t id, int target, uint64_t seq, crk::UploadPacer &
+OK    src/video_layer.cpp occlude  |  if (g_ && s.drawn && opaque_ && s.opacity * s.fade >= 1.0f && !s.turned)
+OK    src/video_layer.cpp quads/set_edge  |  bool VideoLayer::make_atlas_quads(Graph *g) { const float size[2] = {(float)p_.w
+OK    src/video_layer.cpp detach  |   blocks_shown_ = parked_ = false;
+OK    src/video_layer.cpp place  |   if (edge_.on() && drawn_params().rect != edge_at_) { /* the edge's quads and bl
+OK    src/compositor.h mask_effects  |   int edge_fx_[2] = {0, 0}; /* kEdgeAtlasFragmentShader, kEdgeBlockFragmentShader
+OK    src/compositor.cpp dtor  |   for (int fx : edge_fx_) if (fx) gpu_->drop_effect(fx);
+OK    src/compositor.cpp mask_effects  |   return edge_fx_[0] != 0; }
+OK    src/compositor.cpp arrange  |   if (ed.on() && !edge_effects()) ed = VideoEdge(); if (static_cast<VideoLayer *>
+OK    src/compositor.cpp scene host  |  if (!h.shown || !h.edge.on() || x0 < h.rect.x
+OK    src/compositor.cpp layer host  |  return lh && lh->host.edge.on() ? clamped(lh->host.edge) : VideoEdge();
+OK    src/server.cpp hello  |  {"host_edge", "1"},
+OK    src/server.cpp edge_keys  |   static const char *const edge_keys[] = {"edge_top", "edge_bottom", "edge_fade",
+OK    src/server.cpp host edge assign  |   h.edge.dim = (uint32_t)ev[3]; h.edge.blur = (uint32_t)ev[4];
+OK    ini:tex_size  |  tex_size
+OK    ini:idle_ms  |  idle_ms
+OK    ini:stall_ms  |  stall_ms
+OK    waze-on-cluster/src/map_feed.cpp  |   shape_.radius = cfg_.hud_round_corners ? (sh / 12 > 6 ? sh / 12 : 6) : 0; shape
+OK    patch/patchd.js  |  function planArgs(panel, mode) {
+OK    patch/patchd.js args  |   var args = ['--panel', panel, '--coding', CODING];
+OK    patch/carplay_locate.js  |  var SHOWUI_URL = ALT_URL + '?showETA=yes';
+OK    apps/robertn_waze_cluster/src/waze_cluster_control.js  |  (ps.res && ps.res !== SIZE) || (ps.safe && ps.safe !== SAFE) || ps.mapurl === 'n
