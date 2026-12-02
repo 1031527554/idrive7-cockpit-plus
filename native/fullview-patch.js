@@ -655,9 +655,8 @@ function patchIdriveApps(rootDir) {
   const patchdPath = path.join(wocDir, 'patch', 'patchd.js');
   let patchd = fs.readFileSync(patchdPath, 'utf8');
   if (patchd.indexOf('COCKPIT_FULLVIEW_RES') === -1) {
-    // Upstream's planArgs lost its `unproven` parameter (the caller passes that flag to
-    // the applier now), so accept both signatures: the pinned upstream's and the older one
-    // the companion test's fixture still writes.
+    // Upstream's planArgs lost its `unproven` parameter (the caller passes that flag to the
+    // applier now), so both signatures are accepted: the pinned upstream's and the older one.
     const planSigNew = 'function planArgs(panel, mode) {';
     const planSigOld = 'function planArgs(panel, mode, unproven) {';
     if (patchd.indexOf(planSigNew) === -1 && patchd.indexOf(planSigOld) === -1) {
@@ -680,18 +679,25 @@ function patchIdriveApps(rootDir) {
       ].join('\n');
     patchd = replaceExactOrThrow(patchd, planSig, resHelper + '\n' + planSig, 'patch/patchd.js');
 
+    /* The line keeps its own semicolon, so each variant gets a complete replacement line. */
     const argsNew = "    var args = ['--panel', panel, '--coding', CODING];";
     const argsOld = "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []);";
-    if (patchd.indexOf(argsNew) === -1 && patchd.indexOf(argsOld) === -1) {
+    if (patchd.indexOf(argsNew) !== -1) {
+      patchd = replaceExactOrThrow(patchd, argsNew, "    var args = ['--panel', panel, '--coding', CODING].concat(panel === 'high' ? cockpitFullviewResArgs() : []);", 'patch/patchd.js args');
+    } else if (patchd.indexOf(argsOld) !== -1) {
+      patchd = replaceExactOrThrow(patchd, argsOld, "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []).concat(panel === 'high' ? cockpitFullviewResArgs() : []);", 'patch/patchd.js args');
+    } else {
       throw new Error('fullview-patch: expected snippet not found in patch/patchd.js args');
     }
-    const argsBase = patchd.indexOf(argsNew) !== -1 ? argsNew : argsOld;
-    patchd = replaceExactOrThrow(
-      patchd,
-      argsBase,
-      argsBase + ".concat(panel === 'high' ? cockpitFullviewResArgs() : [])",
-      'patch/patchd.js args'
-    );
+
+    if (patchd.indexOf('var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args : null;') !== -1) {
+      patchd = replaceExactOrThrow(
+        patchd,
+        'var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args : null;',
+        "var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args.map(function (a) { return a === '690x490+380+110' ? '840x570+396+40' : a; }) : null;",
+        'patch/patchd.js keep migration'
+      );
+    }
     fs.writeFileSync(patchdPath, patchd, 'utf8');
   }
 
