@@ -16,3 +16,6 @@ design/FEATURE_ROADMAP.md
 bench/assets/*.jpg
 bench/assets/*.jpeg
 bench/assets/*.png
+# local patch-port tooling
+native/probe-run.js
+native/probe-report.txt
