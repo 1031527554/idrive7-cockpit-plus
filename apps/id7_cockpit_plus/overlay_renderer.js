@@ -1011,6 +1011,21 @@ class OverlayRenderer {
         return this.mapSlotLocked;
     }
 
+    /* mask diag: which component versions are actually running (a partial update must be visible). */
+    _readComponentVersions(nowMs) {
+        if (nowMs - (this.lastVerCheck || 0) < 10000) return;
+        this.lastVerCheck = nowMs;
+        const read = (dir, key) => {
+            try {
+                const j = JSON.parse(fs.readFileSync('/var/opt/' + dir + '/current/component.json', 'utf8'));
+                const v = j && (j.version || (j.component && j.component.version));
+                if (v) this[key] = String(v);
+            } catch (e) { /* not readable: leave it unset */ }
+        };
+        read('cluster-render', 'crVersion');
+        read('waze-on-cluster', 'wocVersion');
+    }
+
     /* mask diag: the log view shows short lines, so diagnostics go out in 40-character pieces. */
     _diagLines(tag, text) {
         if (!this.log || !this.log.info) return;
@@ -1246,6 +1261,7 @@ class OverlayRenderer {
 
         this._readClusterRenderStatus(now);
         this._readClusterRenderLog(now);
+        this._readComponentVersions(now);
         const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')
             ? 'native'
             : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');
@@ -1597,6 +1613,7 @@ class OverlayRenderer {
             crHostLayers: this.crHostLayers,
             crHostMask: this.crHostMask,
             crMask: (this.crMaskState || '?') + (this.crMaskInfo ? ':' + this.crMaskInfo : ''),
+            crVersion: this.crVersion || '',
             refShort: this.refusalShort || '',
             crRenderState: this.crRenderState,
             bezelMaskMode: this.bezelMaskMode,

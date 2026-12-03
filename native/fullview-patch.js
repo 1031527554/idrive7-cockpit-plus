@@ -18,8 +18,8 @@ const UPSTREAM_PINS = {
   idriveAppsCommit: '1ad0d6d43e255815f09759a58179891f4de921ae',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '92de68eb324bbfea0ea0ce6c592e94129d29a341',
-  clusterRenderVersion: '2.10.8',
-  wazeOnClusterVersion: '2.10.8',
+  clusterRenderVersion: '2.10.9',
+  wazeOnClusterVersion: '2.10.9',
   robertnWazeAppVersion: '0.6.20',
   mguRenderVersion: '0.6.26'
 };
@@ -597,6 +597,8 @@ function patchHostVideoMask(crDir) {
 
 
 
+
+
 /* Diagnostics for the FullView mask: the status text names the host's mask, and a failed
  * mask-effect compile is retried (bounded) instead of being latched off, with the display's
  * reason in the log. Added by this fork; upstream Cockpit+ keeps the one-shot attempt. */
@@ -625,8 +627,8 @@ function patchMaskDiagnostics(crDir) {
     vl = replaceExactOrThrow(vl, "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    if (e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    /* A mask the quads did not take (a refused uniform, a lost race with the display) leaves\n     * masked_quads_ false: try again rather than staying a hard-edged rectangle for the run. */\n    const bool mask_due = e.has_mask() && !masked_quads_ && e == edge_;\n    if (!mask_due && e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            if (want_mask && !masked_quads_)\n                log_warn(\"video: the host's mask quads were refused: drawn unmasked\");\n            else if (want_mask)\n                log_info(\"video: the host's mask %u feather %u is on the quads\", edge_.mask_mode, edge_.mask_feather);\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", 'video_layer.cpp mask retry');
   }
   if (vl.indexOf('fork probe') === -1) {
-    /* the companion test's minimal video_layer.cpp has neither shader: skip what is absent. */
-    for (const pair of [["        if (ma <= 0.002) discard;\n    }\n    gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), u_opacity * ma);","        if (ma <= 0.002) discard;\n    }\n    /* fork probe: magenta means this mask shader ran with u_mask; the solid band is the cut edge. */\n    if (u_mask.x > 0.5) {\n        rgb = mix(rgb, vec3(1.0, 0.0, 1.0), 0.22);\n        if (ma > 0.02 && ma < 0.6)\n            rgb = vec3(1.0, 0.0, 1.0);\n    }\n    gl_FragColor = vec4(clamp(rgb, 0.0, 1.0), u_opacity * ma);"],["        if (ma <= 0.002) discard;\n    }\n    gl_FragColor = vec4(c, u_opacity * ma);","        if (ma <= 0.002) discard;\n    }\n    /* fork probe: magenta means this mask shader ran with u_mask; the solid band is the cut edge. */\n    if (u_mask.x > 0.5) {\n        rgb = mix(rgb, vec3(1.0, 0.0, 1.0), 0.22);\n        if (ma > 0.02 && ma < 0.6)\n            rgb = vec3(1.0, 0.0, 1.0);\n    }\n    gl_FragColor = vec4(c, u_opacity * ma);"]]) if (vl.split(pair[0]).length === 2) vl = vl.split(pair[0]).join(pair[1]);
+    /* the on-screen magenta probe is off: the mask now compiles (guarded highp) and the
+     * "[; mask q1/q0/fx0]" status field reports the same thing without touching the picture. */
   }
   if (vl.indexOf('GL_FRAGMENT_PRECISION_HIGH') === -1) {
     const hp = vl.split("precision highp float;").length - 1;
@@ -720,6 +722,8 @@ function patchIdriveApps(rootDir) {
   patchMapGeometry(crDir);
   // 1b. Embed alpha-cutout dial/bezel mask + discard directly in video shaders so KOMBI4 dials stay 100% intact
   patchHostVideoMask(crDir);
+  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
+  patchMaskDiagnostics(crDir);
   // 1c. Diagnostics: the mask must not stay silently off (status + retry)
   patchMaskDiagnostics(crDir);
   // 1c. Diagnostics: the mask must not stay silently off (status + retry)

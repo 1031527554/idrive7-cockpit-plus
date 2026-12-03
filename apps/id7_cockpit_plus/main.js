@@ -562,11 +562,11 @@ mgu.run({
                 : (hostStateWord
                     ? ('host=' + hostStateWord + (sum.hostingReason ? '(' + sum.hostingReason + ')' : ''))
                     : ('host=' + (sum.hostModeActive || 'native')));
-            /* ref= carries the refusal reason (the status line is cut after a few tags); cr=ok means the
-             * renderer itself reports the host's mask, not-drawn/none point at its effects. */
+            /* cr= carries the mask state; v= is the cluster-render version actually running. */
             const maskTag = (sum.crHostLayers && sum.bezelMaskMode && sum.bezelMaskMode !== 'off')
                 ? (' mask=' + sum.bezelMaskMode + (sum.crHostMask ? '(shader)' : '(hm=0)') +
-                    (sum.refShort ? ' ref=' + sum.refShort : '') + ' cr=' + (sum.crMask || '?'))
+                    (sum.refShort ? ' ref=' + sum.refShort : '') + ' cr=' + (sum.crMask || '?') +
+                    (sum.crVersion ? ' v=' + sum.crVersion : ''))
                 : '';
             const wocTag = sum.wazeStatus
                 ? ('woc=' + (sum.wazeStatus.state || '?') + '@' + (sum.wazeStatus.target || '?') + (sum.wazeStatus.error ? '(' + sum.wazeStatus.error + ')' : ''))
