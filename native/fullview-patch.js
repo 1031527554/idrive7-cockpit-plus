@@ -579,6 +579,8 @@ function patchHostVideoMask(crDir) {
 
 
 
+
+
 /* Diagnostics for the FullView mask: the status text names the host's mask, and a failed
  * mask-effect compile is retried (bounded) instead of being latched off, with the display's
  * reason in the log. Added by this fork; upstream Cockpit+ keeps the one-shot attempt. */
@@ -597,6 +599,12 @@ function patchMaskDiagnostics(crDir) {
     if (comp.indexOf('if (h.edge.on()) {') !== -1)
       comp = replaceExactOrThrow(comp, "        if (h.edge.on()) {\n            std::snprintf(b, sizeof b, \", its edge %u up and %u down (fade %u, dim %u, blur %u)%s\", h.edge.top,\n                          h.edge.bottom, h.edge.fade, h.edge.dim, h.edge.blur,\n                          edge_tried_ && !edge_fx_[0] ? \", not drawn here\" : \"\");\n            text += b;\n        }", "        if (h.edge.on()) {\n            std::snprintf(b, sizeof b, \", its edge %u up and %u down (fade %u, dim %u, blur %u)%s\", h.edge.top,\n                          h.edge.bottom, h.edge.fade, h.edge.dim, h.edge.blur,\n                          edge_tried_ && !edge_fx_[0] ? \", not drawn here\" : \"\");\n            text += b;\n        }\n          if (h.edge.has_mask()) {\n              std::snprintf(b, sizeof b, \", its mask %u feather %u%s\", h.edge.mask_mode, h.edge.mask_feather,\n                            !mask_tried_ ? \", not tried yet\"\n                                         : (mask_fx_[0] && mask_fx_[1] ? \"\" : \", not drawn here\"));\n              text += b;\n          }", 'compositor.cpp mask status');
     fs.writeFileSync(compPath, comp, 'utf8');
+  }
+  const vlPath = path.join(crDir, 'src', 'video_layer.cpp');
+  let vl = fs.readFileSync(vlPath, 'utf8');
+  if (vl.indexOf('mask_due') === -1) {
+    vl = replaceExactOrThrow(vl, "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    if (e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    /* A mask the quads did not take (a refused uniform, a lost race with the display) leaves\n     * masked_quads_ false: try again rather than staying a hard-edged rectangle for the run. */\n    const bool mask_due = e.has_mask() && !masked_quads_ && e == edge_;\n    if (!mask_due && e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            if (want_mask && !masked_quads_)\n                log_warn(\"video: the host's mask quads were refused: drawn unmasked\");\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", 'video_layer.cpp mask retry');
+    fs.writeFileSync(vlPath, vl, 'utf8');
   }
 }
 
@@ -657,6 +665,8 @@ function patchIdriveApps(rootDir) {
   patchMapGeometry(crDir);
   // 1b. Embed alpha-cutout dial/bezel mask + discard directly in video shaders so KOMBI4 dials stay 100% intact
   patchHostVideoMask(crDir);
+  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
+  patchMaskDiagnostics(crDir);
   // 1c. Diagnostics: the mask must not stay silently off (status + retry)
   patchMaskDiagnostics(crDir);
   // 1c. Diagnostics: the mask must not stay silently off (status + retry)
