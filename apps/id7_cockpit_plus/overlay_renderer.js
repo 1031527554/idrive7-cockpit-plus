@@ -989,6 +989,9 @@ class OverlayRenderer {
             const maskText = maskLines.join(' ').replace(/\s+/g, ' ').slice(0, 420);
             /* mask diag: ok = the renderer names the host's mask, not-drawn = its effects are missing. */
             this.crMaskState = /not drawn here/i.test(maskText) ? 'not-drawn' : (/its mask/i.test(maskText) ? 'ok' : 'none');
+            /* mask diag: the numbers the renderer holds, so a settings change can be watched on screen. */
+            const mm = /its mask (\d+) feather (\d+)/.exec(maskText);
+            this.crMaskInfo = mm ? (mm[1] + '/' + mm[2]) : '';
             if (maskText && maskText !== this._lastCrMaskText) {
                 this._lastCrMaskText = maskText;
                 this._diagLines('B', maskText);
@@ -1590,7 +1593,7 @@ class OverlayRenderer {
             standbyRescue: this.standbyRescue,
             crHostLayers: this.crHostLayers,
             crHostMask: this.crHostMask,
-            crMask: this.crMaskState || '?',
+            crMask: (this.crMaskState || '?') + (this.crMaskInfo ? ':' + this.crMaskInfo : ''),
             refShort: this.refusalShort || '',
             crRenderState: this.crRenderState,
             bezelMaskMode: this.bezelMaskMode,
