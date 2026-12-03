@@ -795,6 +795,7 @@ class OverlayRenderer {
         this.layers = {}; // name -> { ref, target, rect, cv, prevBuf, visible }
         this.refused = [];
         this.wazeShowing = false;
+        this.lastMapShownMs = 0;
         this.lastWazeCheck = 0;
         this.lastCrStatusCheck = 0;
         this.slotStatus = inspectClusterSlotConfig(this.confDir);
@@ -940,6 +941,7 @@ class OverlayRenderer {
                 error: st.error ? String(st.error) : '',
             } : null;
             this.wazeShowing = Boolean(st && st.state === 'showing' && (st.target === 'map' || st.target === 'panel'));
+            if (this.wazeShowing) this.lastMapShownMs = nowMs;
         } catch (e) {
             this.wazeStatus = null;
             this.wazeShowing = false;
@@ -1250,7 +1252,11 @@ class OverlayRenderer {
             this.mapHostedInto === 'panel' ||
             (wazeOn && this.hostingState !== 'waiting' && this.hostingState !== 'stopped')
         );
-        const autoSpeedEligible = fullviewMapLive;
+        /* Auto shows the readout only while the map actually covers BMW's own speed: with CarPlay
+         * or Android Auto disconnected the native speed stays visible, and drawing ours on top of
+         * it shows two speedometers at once. A short grace keeps brief gaps from flickering it away. */
+        const mapPictureRecent = wazeOn || (now - (this.lastMapShownMs || 0) < 5000);
+        const autoSpeedEligible = fullviewMapLive && mapPictureRecent;
         const speedSettingOn = isPureNativeMode ? false
             : ((speedMode === false || speedMode === 'off') ? false
                 : ((speedMode === true || speedMode === 'on') ? true : autoSpeedEligible));
