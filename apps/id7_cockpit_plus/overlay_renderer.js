@@ -905,6 +905,12 @@ class OverlayRenderer {
                     ? Object.assign(this._fullviewHostRect(), { mask_mode: maskModeNum, mask_feather: featherPx })
                     : this._fullviewHostRect();
                 this.cr.host('panel', hostOpts);
+                /* mask diag: what we actually asked the renderer to host, and what we knew then. */
+                if (this.log && this.log.info) {
+                    this.log.info('mask diag: host panel ' + JSON.stringify(hostOpts) +
+                        ' ready=' + this.ready + ' crHostMask=' + this.crHostMask + ' crHostLayers=' + this.crHostLayers +
+                        ' hostingState=' + this.hostingState + ' mode=' + effectiveMode + ' panelAllowed=' + Boolean(panelAllowed));
+                }
             }
         } else if (typeof this.cr.unhost === 'function') {
             this.cr.unhost('map');
@@ -942,6 +948,12 @@ class OverlayRenderer {
             } : null;
             this.wazeShowing = Boolean(st && st.state === 'showing' && (st.target === 'map' || st.target === 'panel'));
             if (this.wazeShowing) this.lastMapShownMs = nowMs;
+            /* mask diag: the tool's own view of whether a picture is up, and why not. */
+            const st0 = this.wazeStatus ? (this.wazeStatus.state + '/' + this.wazeStatus.target + '/' + (this.wazeStatus.reason || this.wazeStatus.error || '-')) : 'none';
+            if (st0 !== this._lastWazeDiag && this.log && this.log.info) {
+                this._lastWazeDiag = st0;
+                this.log.info('mask diag: waze status ' + st0 + ' showing=' + this.wazeShowing);
+            }
         } catch (e) {
             this.wazeStatus = null;
             this.wazeShowing = false;
@@ -964,8 +976,35 @@ class OverlayRenderer {
                     this.mapSlotLocked = false;
                 }
             }
+            /* mask diag: the renderer's own status text names the host's mask when it has one. */
+            const maskLines = lines.filter((l) => /hosts |mask/i.test(l));
+            const maskText = maskLines.join(' ').replace(/\s+/g, ' ').slice(0, 420);
+            if (maskText && maskText !== this._lastCrMaskText && this.log && this.log.info) {
+                this._lastCrMaskText = maskText;
+                this.log.info('mask diag: cluster-render status: ' + maskText);
+            }
         } catch (e) { /* keep cr.on('target') state when status.txt is absent */ }
         return this.mapSlotLocked;
+    }
+
+    /* mask diag: the renderer's log says why its mask effects or mask quads were refused. */
+    _readClusterRenderLog(nowMs) {
+        if (nowMs - (this.lastCrLogCheck || 0) < 10000) return;
+        this.lastCrLogCheck = nowMs;
+        try {
+            const p = process.env.CLUSTER_RENDER_LOG_PATH || '/var/opt/cluster-render/log/cluster-render.log';
+            const lines = fs.readFileSync(p, 'utf8').slice(-40000).split(/\r?\n/).filter((l) => /mask/i.test(l));
+            const tail = lines.slice(-6).join(' ').replace(/\s+/g, ' ').slice(0, 420);
+            if (tail && tail !== this._lastCrMaskLog && this.log && this.log.info) {
+                this._lastCrMaskLog = tail;
+                this.log.info('mask diag: cluster-render log: ' + tail);
+            }
+        } catch (e) {
+            if (!this._crLogNote && this.log && this.log.info) {
+                this._crLogNote = true;
+                this.log.info('mask diag: cluster-render log unreadable: ' + (e && e.message ? e.message : e));
+            }
+        }
     }
 
     _ensureLayer(name, opts) {
@@ -1161,6 +1200,7 @@ class OverlayRenderer {
         const lanesOn = Boolean((hn && hn.hasLanes) || t.navHasLanes);
 
         this._readClusterRenderStatus(now);
+        this._readClusterRenderLog(now);
         const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')
             ? 'native'
             : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');
