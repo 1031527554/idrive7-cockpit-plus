@@ -906,11 +906,8 @@ class OverlayRenderer {
                     : this._fullviewHostRect();
                 this.cr.host('panel', hostOpts);
                 /* mask diag: what we actually asked the renderer to host, and what we knew then. */
-                if (this.log && this.log.info) {
-                    this.log.info('mask diag: host panel ' + JSON.stringify(hostOpts) +
-                        ' ready=' + this.ready + ' crHostMask=' + this.crHostMask + ' crHostLayers=' + this.crHostLayers +
-                        ' hostingState=' + this.hostingState + ' mode=' + effectiveMode + ' panelAllowed=' + Boolean(panelAllowed));
-                }
+                this._diagLines('A', JSON.stringify(hostOpts) + ' ready=' + this.ready + ' hm=' + this.crHostMask + ' hl=' + this.crHostLayers +
+                    ' st=' + this.hostingState + ' mode=' + effectiveMode + ' pa=' + Boolean(panelAllowed));
             }
         } else if (typeof this.cr.unhost === 'function') {
             this.cr.unhost('map');
@@ -950,9 +947,9 @@ class OverlayRenderer {
             if (this.wazeShowing) this.lastMapShownMs = nowMs;
             /* mask diag: the tool's own view of whether a picture is up, and why not. */
             const st0 = this.wazeStatus ? (this.wazeStatus.state + '/' + this.wazeStatus.target + '/' + (this.wazeStatus.reason || this.wazeStatus.error || '-')) : 'none';
-            if (st0 !== this._lastWazeDiag && this.log && this.log.info) {
+            if (st0 !== this._lastWazeDiag) {
                 this._lastWazeDiag = st0;
-                this.log.info('mask diag: waze status ' + st0 + ' showing=' + this.wazeShowing);
+                this._diagLines('D', st0 + ' showing=' + this.wazeShowing);
             }
         } catch (e) {
             this.wazeStatus = null;
@@ -979,12 +976,22 @@ class OverlayRenderer {
             /* mask diag: the renderer's own status text names the host's mask when it has one. */
             const maskLines = lines.filter((l) => /hosts |mask/i.test(l));
             const maskText = maskLines.join(' ').replace(/\s+/g, ' ').slice(0, 420);
-            if (maskText && maskText !== this._lastCrMaskText && this.log && this.log.info) {
+            /* mask diag: ok = the renderer names the host's mask, not-drawn = its effects are missing. */
+            this.crMaskState = /not drawn here/i.test(maskText) ? 'not-drawn' : (/its mask/i.test(maskText) ? 'ok' : 'none');
+            if (maskText && maskText !== this._lastCrMaskText) {
                 this._lastCrMaskText = maskText;
-                this.log.info('mask diag: cluster-render status: ' + maskText);
+                this._diagLines('B', maskText);
             }
         } catch (e) { /* keep cr.on('target') state when status.txt is absent */ }
         return this.mapSlotLocked;
+    }
+
+    /* mask diag: the log view shows short lines, so diagnostics go out in 40-character pieces. */
+    _diagLines(tag, text) {
+        if (!this.log || !this.log.info) return;
+        const s = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim();
+        for (let i = 0, n = 0; i < s.length && n < 8; i += 40, n++)
+            this.log.info('md' + tag + (n + 1) + ' ' + s.slice(i, i + 40));
     }
 
     /* mask diag: the renderer's log says why its mask effects or mask quads were refused. */
@@ -995,14 +1002,14 @@ class OverlayRenderer {
             const p = process.env.CLUSTER_RENDER_LOG_PATH || '/var/opt/cluster-render/log/cluster-render.log';
             const lines = fs.readFileSync(p, 'utf8').slice(-40000).split(/\r?\n/).filter((l) => /mask/i.test(l));
             const tail = lines.slice(-6).join(' ').replace(/\s+/g, ' ').slice(0, 420);
-            if (tail && tail !== this._lastCrMaskLog && this.log && this.log.info) {
+            if (tail && tail !== this._lastCrMaskLog) {
                 this._lastCrMaskLog = tail;
-                this.log.info('mask diag: cluster-render log: ' + tail);
+                this._diagLines('C', tail);
             }
         } catch (e) {
-            if (!this._crLogNote && this.log && this.log.info) {
+            if (!this._crLogNote) {
                 this._crLogNote = true;
-                this.log.info('mask diag: cluster-render log unreadable: ' + (e && e.message ? e.message : e));
+                this._diagLines('C0', 'log unreadable ' + (e && e.message ? e.message : e));
             }
         }
     }
@@ -1551,6 +1558,7 @@ class OverlayRenderer {
             standbyRescue: this.standbyRescue,
             crHostLayers: this.crHostLayers,
             crHostMask: this.crHostMask,
+            crMask: this.crMaskState || '?',
             crRenderState: this.crRenderState,
             bezelMaskMode: this.bezelMaskMode,
             clusterProfile: rawClusterProfile,

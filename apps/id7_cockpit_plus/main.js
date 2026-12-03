@@ -562,8 +562,9 @@ mgu.run({
                 : (hostStateWord
                     ? ('host=' + hostStateWord + (sum.hostingReason ? '(' + sum.hostingReason + ')' : ''))
                     : ('host=' + (sum.hostModeActive || 'native')));
+            /* cr=ok means the renderer itself reports the host's mask; not-drawn/none point at its effects. */
             const maskTag = (sum.crHostLayers && sum.bezelMaskMode && sum.bezelMaskMode !== 'off')
-                ? (' mask=' + sum.bezelMaskMode + (sum.crHostMask ? '(shader)' : '(hm=0)'))
+                ? (' mask=' + sum.bezelMaskMode + (sum.crHostMask ? '(shader)' : '(hm=0)') + ' cr=' + (sum.crMask || '?'))
                 : '';
             const wocTag = sum.wazeStatus
                 ? ('woc=' + (sum.wazeStatus.state || '?') + '@' + (sum.wazeStatus.target || '?') + (sum.wazeStatus.error ? '(' + sum.wazeStatus.error + ')' : ''))
