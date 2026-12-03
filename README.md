@@ -11,10 +11,10 @@
 > **本仓库是下游 fork（维护者：`1031527554`）**，基于 [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus)（GPL-3.0-only）；后者又建在 `chyiz/idrive7-cluster-plus` 之上，原生组件来自 [robertnisipeanu/idrive-apps](https://github.com/robertnisipeanu/idrive-apps)。
 >
 > **与上游 Cockpit+ 的区别**：把原生上游的 pin 从 `9da968c`（2026-11-25）提到 **`1ad0d6d`（cluster-render 0.8.20 / waze-on-cluster 0.14.25，2026-12-02）**，因此本构建**包含上游这一周的全部性能优化与修复**（共享内存帧、精简二进制、GPU/CPU 效率、上传节奏器、DCSM 心跳、时钟域、boot recovery 等），同时保留 Cockpit+ 的全屏羽化与全部功能。
-> 组件版本改为本 fork 自己的编号：`cluster-render 2.10.2`、`waze-on-cluster 2.10.2`、应用 `0.10.3`。
+> 组件版本改为本 fork 自己的编号：`cluster-render 2.10.2`、`waze-on-cluster 2.10.2`、应用 `0.10.4`。
 > 补丁为适配新上游所做的改动记录在 `native/fullview-patch.js` 的注释里（上游 `patchd.js` 的 `planArgs` 签名变化）。
 >
-> This repository is a **downstream fork** of [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) (GPL-3.0-only), which builds upon `chyiz/idrive7-cluster-plus` and the native components of [robertnisipeanu/idrive-apps](https://github.com/robertnisipeanu/idrive-apps). The pinned upstream commit is moved to `1ad0d6d` (cluster-render 0.8.20 / waze-on-cluster 0.14.25), so this build carries upstream's latest performance work and fixes while keeping Cockpit+'s FullView feather and feature set. Component versions are this fork's own: `cluster-render 2.10.2`, `waze-on-cluster 2.10.2`, app `0.10.3`. Licence unchanged: **GPL-3.0-only**; all upstream notices and credits are preserved.
+> This repository is a **downstream fork** of [Hyperionism/idrive7-cockpit-plus](https://github.com/Hyperionism/idrive7-cockpit-plus) (GPL-3.0-only), which builds upon `chyiz/idrive7-cluster-plus` and the native components of [robertnisipeanu/idrive-apps](https://github.com/robertnisipeanu/idrive-apps). The pinned upstream commit is moved to `1ad0d6d` (cluster-render 0.8.20 / waze-on-cluster 0.14.25), so this build carries upstream's latest performance work and fixes while keeping Cockpit+'s FullView feather and feature set. Component versions are this fork's own: `cluster-render 2.10.2`, `waze-on-cluster 2.10.2`, app `0.10.4`. Licence unchanged: **GPL-3.0-only**; all upstream notices and credits are preserved.
 
 
 ---
@@ -24,7 +24,7 @@
 ## 简体中文
 
 > [!NOTE]
-> **实车验证状态（`v0.10.3`）**：全屏透明度羽化地图投屏、中央小地图（原厂 `0x100` + 自绘右侧 BC 卡片）、原厂放大地图模式、GPU 极速重绘车速表（含运动斜体与表显校准）、硬件级精准 BC 按键切换（`0x40` 位锁定，免疫闪远光/转向灯误切）、自动车型/防黑框适配以及简繁英三语菜单均已在 **BMW iDrive 7（MGU + KOMBI4 + CarPlay）** 实车验证通过。在车机安装或调试前请做好配置备份，**切勿卸载 `mgu-store` 与 `mgu-deploy` 等基础组件**。
+> **实车验证状态（`v0.10.4`）**：全屏透明度羽化地图投屏、中央小地图（原厂 `0x100` + 自绘右侧 BC 卡片）、原厂放大地图模式、GPU 极速重绘车速表（含运动斜体与表显校准）、硬件级精准 BC 按键切换（`0x40` 位锁定，免疫闪远光/转向灯误切）、自动车型/防黑框适配以及简繁英三语菜单均已在 **BMW iDrive 7（MGU + KOMBI4 + CarPlay）** 实车验证通过。在车机安装或调试前请做好配置备份，**切勿卸载 `mgu-store` 与 `mgu-deploy` 等基础组件**。
 
 **Cockpit+** 是一套完全开源、只读 UDS 采集的 BMW iDrive 7 座舱增强套件。在车机 **MGU Store** 中添加单一开源软件源 `Hyperionism/idrive7-cockpit-plus`，即可一站式安装 `1632px` FullView CarPlay / Android Auto 投屏组件与原生简体中文（`zh-CN`）/ 繁体中文（`zh-TW`）/ 英文界面。
 
@@ -58,7 +58,7 @@
 | **`robertn_waze_cluster`** | 应用 | `0.6.20` | *Maps on cluster* 车机控制界面（适配识别 `1632x720` 全屏补丁状态） |
 | **`mgu-render`** | 工具 *（可选）* | `0.6.26` | OpenGL ES 2 GPU 渲染守护进程（源自 `robertnisipeanu/mgu-store`） |
 | **`cockpit-fullview`** | 工具 | `1.1.0` | 自动可逆修复旧版 `cluster-render.local.conf` 槽位冲突并禁用重叠原生 C++ 浮窗 |
-| **`id7_cockpit_plus`** | 应用 | `0.10.3` | **Cockpit+ 主程序**：透明度羽化全屏地图、原厂感中央小地图（保留自绘 BC）、GPU 极速车速与偏移校准、`0x40` 精准 BC 切换、自动车型与防黑框适配、简繁英三语与 HUD 增强 |
+| **`id7_cockpit_plus`** | 应用 | `0.10.4` | **Cockpit+ 主程序**：透明度羽化全屏地图、原厂感中央小地图（保留自绘 BC）、GPU 极速车速与偏移校准、`0x40` 精准 BC 切换、自动车型与防黑框适配、简繁英三语与 HUD 增强 |
 
 ### 通过 MGU Store 安装（Releases 源）
 
@@ -96,7 +96,7 @@ npm run bench
 ## English
 
 > [!NOTE]
-> **Real-Vehicle Verified (`v0.10.3`)**: Transparency-feathered FullView map projection, OEM-style Center Small Map (`0x100` map + Cockpit+ right BC widgets), zoomed Pure Stock mode, GPU-accelerated speedometer (sport fonts + optional speed offset), hardware-verified `0x40` BC stalk detection (100% immune to flash-to-pass high-beam and turn signals), adaptive BEV/PHEV/ICE & anti-blackbox protection, and `zh-CN` / `zh-TW` / `en` localization have been verified on **BMW iDrive 7 (MGU + KOMBI4 + CarPlay)**. Always back up your configuration and **never uninstall `mgu-store` or `mgu-deploy`**.
+> **Real-Vehicle Verified (`v0.10.4`)**: Transparency-feathered FullView map projection, OEM-style Center Small Map (`0x100` map + Cockpit+ right BC widgets), zoomed Pure Stock mode, GPU-accelerated speedometer (sport fonts + optional speed offset), hardware-verified `0x40` BC stalk detection (100% immune to flash-to-pass high-beam and turn signals), adaptive BEV/PHEV/ICE & anti-blackbox protection, and `zh-CN` / `zh-TW` / `en` localization have been verified on **BMW iDrive 7 (MGU + KOMBI4 + CarPlay)**. Always back up your configuration and **never uninstall `mgu-store` or `mgu-deploy`**.
 
 **Cockpit+** is an open-source, read-only UDS **BMW iDrive 7 (MGU / KOMBI4 + HUD)** FullView navigation and digital cockpit suite packaged for **MGU Store (Releases feed)**. Adding **`Hyperionism/idrive7-cockpit-plus`** delivers `1632px` CarPlay / Android Auto cluster projection alongside calibrated KOMBI4 & HUD widgets.
 
@@ -128,7 +128,7 @@ npm run bench
 | **`robertn_waze_cluster`** | App | `0.6.20` | *Maps on Cluster* iDrive UI (recognizes `1632x720` FullView patching) |
 | **`mgu-render`** | Tool *(optional)* | `0.6.26` | 60 fps OpenGL ES 2 GPU renderer daemon (from `robertnisipeanu/mgu-store`) |
 | **`cockpit-fullview`** | Tool | `1.1.0` | Reversibly repairs conflicting `cluster-render.local.conf` overrides and disables overlapping native C++ pods |
-| **`id7_cockpit_plus`** | App | `0.10.3` | **Cockpit+**: alpha-feathered FullView, OEM-style `0x100` Center Small Map + BC cards, GPU speedometer + offset, `0x40` BC cycling, adaptive vehicle/anti-blackbox, `zh-CN`/`zh-TW`/`en`, HUD nav & Position Studio |
+| **`id7_cockpit_plus`** | App | `0.10.4` | **Cockpit+**: alpha-feathered FullView, OEM-style `0x100` Center Small Map + BC cards, GPU speedometer + offset, `0x40` BC cycling, adaptive vehicle/anti-blackbox, `zh-CN`/`zh-TW`/`en`, HUD nav & Position Studio |
 
 ### Install via MGU Store (Releases Feed)
 

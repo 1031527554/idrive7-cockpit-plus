@@ -1573,7 +1573,7 @@ class OverlayRenderer {
                 const digitRightX = unitStrSpd ? Math.max(48, spRect.w - padXSpd - unitWSpd - gapSpd) : spRect.w;
                 const digitAlignSpd = unitStrSpd ? 'right' : 'center';
                 const digitY = Math.round(spRect.h * 0.77);
-                const gpuTextOn = this._syncSpeedGpu(spRect, spdFmt.value, effFontSz, speedFontStyle, digitY, digitAlignSpd, digitRightX);
+                const gpuTextOn = this._syncSpeedGpu(spRect, spdFmt.value, effFontSz, speedFontStyle, digitY, digitAlignSpd, digitRightX, now);
 
                 if (gpuTextOn) {
                     if (speedPlate !== 'none' || showSpdUnit) {
@@ -3035,7 +3035,7 @@ class OverlayRenderer {
         }
     }
 
-    _syncSpeedGpu(spRect, valStr, effFontSz, fontStyleOpt, digitY, alignOpt, digitBoxW) {
+    _syncSpeedGpu(spRect, valStr, effFontSz, fontStyleOpt, digitY, alignOpt, digitBoxW, nowMs) {
         if (!this.cr || !this.crTexts ||
             typeof this.cr.font !== 'function' ||
             typeof this.cr.text !== 'function' ||
@@ -3048,7 +3048,30 @@ class OverlayRenderer {
         const txt = String(valStr !== undefined ? valStr : '--');
         const tw = (typeof digitBoxW === 'number' && digitBoxW >= 32) ? digitBoxW : spRect.w;
 
-        if (!this._speedGpu || this._speedGpu.fontKey !== fontKey) {
+        const rebuild = !this._speedGpu || this._speedGpu.fontKey !== fontKey;
+        if (rebuild && this._speedGpu) {
+            /* A rebuild replaces the readout already on screen, and at start-up the size and the
+             * alignment can change for a few frames while the layout and the settings come in:
+             * rebuild only once the new key has held, keeping the current readout visible and
+             * merely taking the new text meanwhile (each rebuild flickered). */
+            const tNow = (typeof nowMs === 'number' && nowMs > 0) ? nowMs : Date.now();
+            if (this._speedGpuPendingKey !== fontKey) {
+                this._speedGpuPendingKey = fontKey;
+                this._speedGpuPendingSince = tNow;
+            }
+            if (tNow - (this._speedGpuPendingSince || 0) < 400) {
+                const g0 = this._speedGpu;
+                if (g0.text !== txt) {
+                    g0.text = txt;
+                    this.cr.setText(g0.shadowRef, txt);
+                    this.cr.setText(g0.textRef, txt);
+                }
+                this._setSpeedGpuVisible(true);
+                return true;
+            }
+            this._speedGpuPendingKey = null;
+        }
+        if (rebuild) {
             this._dropSpeedGpu();
             const atlas = buildSpeedGlyphAtlas(fKey, effFontSz);
             if (!atlas) return false;

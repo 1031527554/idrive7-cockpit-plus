@@ -3902,10 +3902,15 @@ function inBox(x, y, box) {
         assert.strictEqual(gpuOps.setTexts.length, 2);
         assert.strictEqual(gpuOps.setTexts[1].text, '94');
 
-        // Switching font style drops text layers BEFORE dropping font + shadowFont refs
-        rGpu.render(model, Object.assign({}, cfgGpu, { speedFontStyle: 'oem' }), 2250);
-        assert.strictEqual(gpuOps.fonts.length, 4);
-        assert.strictEqual(gpuOps.drops.length, 4);
+          // Switching font style waits for the new key to settle (a rebuild replaces the readout
+          // on screen and each one flickered at start-up): the old layers stay and only the text
+          // follows, then the rebuild happens.
+          rGpu.render(model, Object.assign({}, cfgGpu, { speedFontStyle: 'oem' }), 2250);
+          assert.strictEqual(gpuOps.fonts.length, 2, 'A style change must not rebuild while its key is still settling');
+          assert.strictEqual(gpuOps.drops.length, 0, 'Nothing is dropped while a style change settles');
+          rGpu.render(model, Object.assign({}, cfgGpu, { speedFontStyle: 'oem' }), 2700);
+          assert.strictEqual(gpuOps.fonts.length, 4, 'The rebuild happens once the new key has held');
+          assert.strictEqual(gpuOps.drops.length, 4);
         assert.strictEqual(gpuOps.drops[2], gpuOps.fonts[0].ref, 'Font asset must be dropped AFTER its text layers');
         assert.strictEqual(gpuOps.drops[3], gpuOps.fonts[1].ref, 'Shadow font asset must be dropped AFTER its text layers');
 
@@ -3913,7 +3918,7 @@ function inBox(x, y, box) {
         let tAtlas = 2300;
         for (const sc of ['compact', 'standard', 'large', 'xlarge']) {
             for (const fsName of ['sport', 'oem']) {
-                tAtlas += 100;
+                tAtlas += 500;   /* > the settle window: each preset rebuilds */
                 rGpu.render(model, Object.assign({}, cfgGpu, { speedScale: sc, speedFontStyle: fsName }), tAtlas);
                 for (const latestFont of gpuOps.fonts.slice(-2)) {
                     assert.strictEqual(latestFont.w & (latestFont.w - 1), 0, 'GPU R8 atlas w must be power-of-two for ' + sc + '/' + fsName + ', got ' + latestFont.w);
