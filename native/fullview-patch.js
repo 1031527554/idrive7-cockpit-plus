@@ -18,8 +18,8 @@ const UPSTREAM_PINS = {
   idriveAppsCommit: '1ad0d6d43e255815f09759a58179891f4de921ae',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '92de68eb324bbfea0ea0ce6c592e94129d29a341',
-  clusterRenderVersion: '2.10.1',
-  wazeOnClusterVersion: '2.10.1',
+  clusterRenderVersion: '2.10.2',
+  wazeOnClusterVersion: '2.10.2',
   robertnWazeAppVersion: '0.6.20',
   mguRenderVersion: '0.6.26'
 };
