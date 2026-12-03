@@ -18,8 +18,8 @@ const UPSTREAM_PINS = {
   idriveAppsCommit: '1ad0d6d43e255815f09759a58179891f4de921ae',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '92de68eb324bbfea0ea0ce6c592e94129d29a341',
-  clusterRenderVersion: '2.10.3',
-  wazeOnClusterVersion: '2.10.3',
+  clusterRenderVersion: '2.10.4',
+  wazeOnClusterVersion: '2.10.4',
   robertnWazeAppVersion: '0.6.20',
   mguRenderVersion: '0.6.26'
 };
@@ -587,6 +587,8 @@ function patchHostVideoMask(crDir) {
 
 
 
+
+
 /* Diagnostics for the FullView mask: the status text names the host's mask, and a failed
  * mask-effect compile is retried (bounded) instead of being latched off, with the display's
  * reason in the log. Added by this fork; upstream Cockpit+ keeps the one-shot attempt. */
@@ -600,7 +602,7 @@ function patchMaskDiagnostics(crDir) {
   const compPath = path.join(crDir, 'src', 'compositor.cpp');
   let comp = fs.readFileSync(compPath, 'utf8');
   if (comp.indexOf('mask_retry_') === -1) {
-    comp = replaceExactOrThrow(comp, "bool Compositor::mask_effects()\n{\n    if (!mask_tried_) {\n        mask_tried_ = true;\n        std::string why;\n        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts: %s\", why.c_str());\n        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts' packed videos: %s\", why.c_str());\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", "bool Compositor::mask_effects()\n{\n    if (!mask_tried_)\n        mask_tried_ = true;\n    /* A first attempt can lose a race with the display's shader compiler; while either mask\n     * effect is missing, try again a few times rather than leaving the mask off for the rest\n     * of the run. The log names the compiler's reason on every attempt. */\n    if ((!mask_fx_[0] || !mask_fx_[1]) && mask_retry_ < 8) {\n        std::string why;\n        mask_retry_++;\n        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts (attempt %d): %s\", mask_retry_, why.c_str());\n        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts' packed videos (attempt %d): %s\", mask_retry_, why.c_str());\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", 'compositor.cpp mask retry');
+    comp = replaceExactOrThrow(comp, "bool Compositor::mask_effects()\n{\n    if (!mask_tried_) {\n        mask_tried_ = true;\n        std::string why;\n        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts: %s\", why.c_str());\n        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts' packed videos: %s\", why.c_str());\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", "bool Compositor::mask_effects()\n{\n    if (!mask_tried_)\n        mask_tried_ = true;\n    /* A first attempt can lose a race with the display's shader compiler; while either mask\n     * effect is missing, try again a few times rather than leaving the mask off for the rest\n     * of the run. The log names the compiler's reason on every attempt. */\n    if ((!mask_fx_[0] || !mask_fx_[1]) && mask_retry_ < 8) {\n        std::string why;\n        mask_retry_++;\n        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts (attempt %d): %s\", mask_retry_, why.c_str());\n        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts' packed videos (attempt %d): %s\", mask_retry_, why.c_str());\n        if (mask_fx_[0] && mask_fx_[1])\n            log_info(\"compositor: mask effects ready (atlas %d, block %d, attempt %d)\", mask_fx_[0], mask_fx_[1], mask_retry_);\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", 'compositor.cpp mask retry');
     /* The host status block is absent from minimal test fixtures: skip it there. */
     if (comp.indexOf('if (h.edge.on()) {') !== -1)
       comp = replaceExactOrThrow(comp, "        if (h.edge.on()) {\n            std::snprintf(b, sizeof b, \", its edge %u up and %u down (fade %u, dim %u, blur %u)%s\", h.edge.top,\n                          h.edge.bottom, h.edge.fade, h.edge.dim, h.edge.blur,\n                          edge_tried_ && !edge_fx_[0] ? \", not drawn here\" : \"\");\n            text += b;\n        }", "        if (h.edge.on()) {\n            std::snprintf(b, sizeof b, \", its edge %u up and %u down (fade %u, dim %u, blur %u)%s\", h.edge.top,\n                          h.edge.bottom, h.edge.fade, h.edge.dim, h.edge.blur,\n                          edge_tried_ && !edge_fx_[0] ? \", not drawn here\" : \"\");\n            text += b;\n        }\n          if (h.edge.has_mask()) {\n              std::snprintf(b, sizeof b, \", its mask %u feather %u%s\", h.edge.mask_mode, h.edge.mask_feather,\n                            !mask_tried_ ? \", not tried yet\"\n                                         : (mask_fx_[0] && mask_fx_[1] ? \"\" : \", not drawn here\"));\n              text += b;\n          }", 'compositor.cpp mask status');
@@ -619,6 +621,11 @@ function patchMaskDiagnostics(crDir) {
   let srv = fs.readFileSync(srvPath, 'utf8');
   if (srv.indexOf('its mask %u feather %u') === -1 && srv.indexOf("    if (lh.live)\n        text += \"; live\";") !== -1) {
     srv = replaceExactOrThrow(srv, "    if (lh.live)\n        text += \"; live\";", "    if (h.edge.has_mask()) {\n        std::snprintf(b, sizeof b, \", its mask %u feather %u\", h.edge.mask_mode, h.edge.mask_feather);\n        text += b;\n    }\n    if (lh.live)\n        text += \"; live\";", 'server.cpp layer host mask');
+    fs.writeFileSync(srvPath, srv, 'utf8');
+  }
+  srv = fs.readFileSync(srvPath, 'utf8');
+  if (srv.indexOf('the op carries mask_mode') === -1 && srv.indexOf("    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {") !== -1) {
+    srv = replaceExactOrThrow(srv, "    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {", "    if (ev[5] > 0)\n        log_info(\"host: the op carries mask_mode %u feather %u for %s\", (uint32_t)ev[5], (uint32_t)ev[6],\n                 slots_->targets()[hosted].name.c_str());\n    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {", 'server.cpp host op mask log');
     fs.writeFileSync(srvPath, srv, 'utf8');
   }
 }
@@ -680,6 +687,8 @@ function patchIdriveApps(rootDir) {
   patchMapGeometry(crDir);
   // 1b. Embed alpha-cutout dial/bezel mask + discard directly in video shaders so KOMBI4 dials stay 100% intact
   patchHostVideoMask(crDir);
+  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
+  patchMaskDiagnostics(crDir);
   // 1c. Diagnostics: the mask must not stay silently off (status + retry)
   patchMaskDiagnostics(crDir);
   // 1c. Diagnostics: the mask must not stay silently off (status + retry)

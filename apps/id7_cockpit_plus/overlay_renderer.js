@@ -883,7 +883,10 @@ class OverlayRenderer {
         let maskModeNum = 0;
         if (canShaderHost && cleanMode === 'fullview_dials') {
             effectiveMode = 'fullview_dials';
-            maskModeNum = this.crHostMask ? 1 : 0;
+            /* The client sends mask_mode whenever it is given one, whether or not the renderer
+             * announced host_mask, so pass it from the first host op: waiting for that announcement
+             * tied the mask to a later re-send, and a host the renderer refused is never sent again. */
+            maskModeNum = 1;
         }
         this.hostModeActive = effectiveMode;
 
