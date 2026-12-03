@@ -18,8 +18,8 @@ const UPSTREAM_PINS = {
   idriveAppsCommit: '1ad0d6d43e255815f09759a58179891f4de921ae',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '92de68eb324bbfea0ea0ce6c592e94129d29a341',
-  clusterRenderVersion: '2.10.9',
-  wazeOnClusterVersion: '2.10.9',
+  clusterRenderVersion: '2.10.10',
+  wazeOnClusterVersion: '2.10.10',
   robertnWazeAppVersion: '0.6.20',
   mguRenderVersion: '0.6.26'
 };
@@ -599,10 +599,28 @@ function patchHostVideoMask(crDir) {
 
 
 
-/* Diagnostics for the FullView mask: the status text names the host's mask, and a failed
- * mask-effect compile is retried (bounded) instead of being latched off, with the display's
- * reason in the log. Added by this fork; upstream Cockpit+ keeps the one-shot attempt. */
+
+
+/* The two native fixes this fork carries (upstream Cockpit+ has neither):
+ *  - the mask and edge shaders ask for highp unconditionally, which a display whose fragment
+ *    pipeline has no highp refuses, leaving the mask off for good. They now use the guard
+ *    upstream's own text shader uses, so they compile as mediump where highp is missing.
+ *  - set_edge() rebuilds the mask quads while the host asks for a mask, so one refused quad
+ *    does not leave a hard-edged rectangle for the rest of the run. */
 function patchMaskDiagnostics(crDir) {
+  const vlPath = path.join(crDir, 'src', 'video_layer.cpp');
+  let vl = fs.readFileSync(vlPath, 'utf8');
+  if (vl.indexOf('GL_FRAGMENT_PRECISION_HIGH') === -1) {
+    const hp = vl.split("precision highp float;").length - 1;
+    if (hp > 0) vl = vl.split("precision highp float;").join("#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif");
+  }
+  if (vl.indexOf('#include "log.h"') === -1 && vl.indexOf('#include "video_layer.h"') !== -1) {
+    vl = replaceExactOrThrow(vl, '#include "video_layer.h"', '#include "video_layer.h"\n#include "log.h"', 'video_layer.cpp log.h');
+  }
+  if (vl.indexOf('mask_due') === -1) {
+    vl = replaceExactOrThrow(vl, "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    if (e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    /* A mask the quads did not take (a refused uniform, a lost race with the display) leaves\n     * masked_quads_ false: try again rather than staying a hard-edged rectangle for the run. */\n    const bool mask_due = e.has_mask() && !masked_quads_ && e == edge_;\n    if (!mask_due && e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            if (want_mask && !masked_quads_)\n                log_warn(\"video: the host's mask quads were refused: drawn unmasked\");\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", 'video_layer.cpp mask retry');
+  }
+  fs.writeFileSync(vlPath, vl, 'utf8');
   const compHPath = path.join(crDir, 'src', 'compositor.h');
   let compH = fs.readFileSync(compHPath, 'utf8');
   if (compH.indexOf('mask_retry_') === -1) {
@@ -612,55 +630,7 @@ function patchMaskDiagnostics(crDir) {
   const compPath = path.join(crDir, 'src', 'compositor.cpp');
   let comp = fs.readFileSync(compPath, 'utf8');
   if (comp.indexOf('mask_retry_') === -1) {
-    comp = replaceExactOrThrow(comp, "bool Compositor::mask_effects()\n{\n    if (!mask_tried_) {\n        mask_tried_ = true;\n        std::string why;\n        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts: %s\", why.c_str());\n        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts' packed videos: %s\", why.c_str());\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", "bool Compositor::mask_effects()\n{\n    if (!mask_tried_)\n        mask_tried_ = true;\n    /* A first attempt can lose a race with the display's shader compiler; while either mask\n     * effect is missing, try again a few times rather than leaving the mask off for the rest\n     * of the run. The log names the compiler's reason on every attempt. */\n    if ((!mask_fx_[0] || !mask_fx_[1]) && mask_retry_ < 8) {\n        std::string why;\n        mask_retry_++;\n        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts (attempt %d): %s\", mask_retry_, why.c_str());\n        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts' packed videos (attempt %d): %s\", mask_retry_, why.c_str());\n        if (mask_fx_[0] && mask_fx_[1])\n            log_info(\"compositor: mask effects ready (atlas %d, block %d, attempt %d)\", mask_fx_[0], mask_fx_[1], mask_retry_);\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", 'compositor.cpp mask retry');
-    /* The host status block is absent from minimal test fixtures: skip it there. */
-    if (comp.indexOf('if (h.edge.on()) {') !== -1)
-      comp = replaceExactOrThrow(comp, "        if (h.edge.on()) {\n            std::snprintf(b, sizeof b, \", its edge %u up and %u down (fade %u, dim %u, blur %u)%s\", h.edge.top,\n                          h.edge.bottom, h.edge.fade, h.edge.dim, h.edge.blur,\n                          edge_tried_ && !edge_fx_[0] ? \", not drawn here\" : \"\");\n            text += b;\n        }", "        if (h.edge.on()) {\n            std::snprintf(b, sizeof b, \", its edge %u up and %u down (fade %u, dim %u, blur %u)%s\", h.edge.top,\n                          h.edge.bottom, h.edge.fade, h.edge.dim, h.edge.blur,\n                          edge_tried_ && !edge_fx_[0] ? \", not drawn here\" : \"\");\n            text += b;\n        }\n          if (h.edge.has_mask()) {\n              std::snprintf(b, sizeof b, \", its mask %u feather %u%s\", h.edge.mask_mode, h.edge.mask_feather,\n                            !mask_tried_ ? \", not tried yet\"\n                                         : (mask_fx_[0] && mask_fx_[1] ? \"\" : \", not drawn here\"));\n              text += b;\n          }", 'compositor.cpp mask status');
-    fs.writeFileSync(compPath, comp, 'utf8');
-  }
-  const vlPath = path.join(crDir, 'src', 'video_layer.cpp');
-  let vl = fs.readFileSync(vlPath, 'utf8');
-  if (vl.indexOf('#include "log.h"') === -1 && vl.indexOf('#include "video_layer.h"') !== -1) {
-    vl = replaceExactOrThrow(vl, '#include "video_layer.h"', '#include "video_layer.h"\n#include "log.h"', 'video_layer.cpp log.h');
-  }
-  if (vl.indexOf('mask_due') === -1) {
-    vl = replaceExactOrThrow(vl, "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    if (e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    /* A mask the quads did not take (a refused uniform, a lost race with the display) leaves\n     * masked_quads_ false: try again rather than staying a hard-edged rectangle for the run. */\n    const bool mask_due = e.has_mask() && !masked_quads_ && e == edge_;\n    if (!mask_due && e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            if (want_mask && !masked_quads_)\n                log_warn(\"video: the host's mask quads were refused: drawn unmasked\");\n            else if (want_mask)\n                log_info(\"video: the host's mask %u feather %u is on the quads\", edge_.mask_mode, edge_.mask_feather);\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", 'video_layer.cpp mask retry');
-  }
-  if (vl.indexOf('fork probe') === -1) {
-    /* the on-screen magenta probe is off: the mask now compiles (guarded highp) and the
-     * "[; mask q1/q0/fx0]" status field reports the same thing without touching the picture. */
-  }
-  if (vl.indexOf('GL_FRAGMENT_PRECISION_HIGH') === -1) {
-    const hp = vl.split("precision highp float;").length - 1;
-    if (hp > 0) vl = vl.split("precision highp float;").join("#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif");
-  }
-  fs.writeFileSync(vlPath, vl, 'utf8');
-  const srvPath = path.join(crDir, 'src', 'server.cpp');
-  let srv = fs.readFileSync(srvPath, 'utf8');
-  if (srv.indexOf('its mask %u feather %u') === -1 && srv.indexOf("    if (lh.live)\n        text += \"; live\";") !== -1) {
-    srv = replaceExactOrThrow(srv, "    if (lh.live)\n        text += \"; live\";", "    if (h.edge.has_mask()) {\n        std::snprintf(b, sizeof b, \", its mask %u feather %u\", h.edge.mask_mode, h.edge.mask_feather);\n        text += b;\n        /* fork probe: is the mask really on the video layer's quads? */\n        const int ms = comp_->host_mask_state(hosted, owner);\n        if (ms)\n            text += ms == 1 ? \"; mask fx0\" : (ms == 2 ? \"; mask q1\" : \"; mask q0\");\n    }\n    if (lh.live)\n        text += \"; live\";", 'server.cpp layer host mask');
-    fs.writeFileSync(srvPath, srv, 'utf8');
-  }
-  srv = fs.readFileSync(srvPath, 'utf8');
-  if (srv.indexOf('the op carries mask_mode') === -1 && srv.indexOf("    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {") !== -1) {
-    srv = replaceExactOrThrow(srv, "    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {", "    if (ev[5] > 0)\n        log_info(\"host: the op carries mask_mode %u feather %u for %s\", (uint32_t)ev[5], (uint32_t)ev[6],\n                 slots_->targets()[hosted].name.c_str());\n    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {", 'server.cpp host op mask log');
-    fs.writeFileSync(srvPath, srv, 'utf8');
-  }
-  const vhPath = path.join(crDir, 'src', 'video_layer.h');
-  let vh = fs.readFileSync(vhPath, 'utf8');
-  if (vh.indexOf('mask_on_quads') === -1 && vh.indexOf("    bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas = 0, int mask_block = 0);") !== -1) {
-    vh = replaceExactOrThrow(vh, "    bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas = 0, int mask_block = 0);", "    bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas = 0, int mask_block = 0);\n    /* fork probe: what the layer did with the mask (the host status text reports it) */\n    bool mask_on_quads() const { return masked_quads_; }\n    bool mask_effects_ready() const { return mask_fx_[0] != 0 && mask_fx_[1] != 0; }", 'video_layer.h mask probe');
-    fs.writeFileSync(vhPath, vh, 'utf8');
-  }
-  const chPath = path.join(crDir, 'src', 'compositor.h');
-  let ch = fs.readFileSync(chPath, 'utf8');
-  if (ch.indexOf('host_mask_state') === -1 && ch.indexOf("    const std::map<std::pair<int, uint64_t>, LayerHost> &layer_hosts() const { return layer_hosts_; }") !== -1) {
-    ch = replaceExactOrThrow(ch, "    const std::map<std::pair<int, uint64_t>, LayerHost> &layer_hosts() const { return layer_hosts_; }", "    const std::map<std::pair<int, uint64_t>, LayerHost> &layer_hosts() const { return layer_hosts_; }\n    /* fork probe: 0 no video layer, 1 mask effects missing, 2 mask on the quads, 3 quads without it */\n    int host_mask_state(int hosted, uint64_t owner) const;", 'compositor.h mask probe');
-    fs.writeFileSync(chPath, ch, 'utf8');
-  }
-  comp = fs.readFileSync(compPath, 'utf8');
-  if (comp.indexOf('host_mask_state') === -1 && comp.indexOf("const Compositor::LayerHost *Compositor::layer_host_of(int ti, const Entry &e) const") !== -1) {
-    comp = replaceExactOrThrow(comp, "const Compositor::LayerHost *Compositor::layer_host_of(int ti, const Entry &e) const", "/* fork probe: 0 no video layer hosted, 1 mask effects missing, 2 mask on the quads, 3 quads without it */\nint Compositor::host_mask_state(int hosted, uint64_t owner) const\n{\n    const std::string &want = slots_->targets()[hosted].name;\n    for (const auto &kv : layers_) {\n        const Entry &e = kv.second;\n        if (e.layer->layer_kind() != LayerKind::Video || e.owner == owner || e.layer->params.hosted != want)\n            continue;\n        const VideoLayer *v = static_cast<const VideoLayer *>(e.layer.get());\n        if (!v->mask_effects_ready())\n            return 1;\n        return v->mask_on_quads() ? 2 : 3;\n    }\n    return 0;\n}\n\nconst Compositor::LayerHost *Compositor::layer_host_of(int ti, const Entry &e) const", 'compositor.cpp host_mask_state');
+    comp = replaceExactOrThrow(comp, "bool Compositor::mask_effects()\n{\n    if (!mask_tried_) {\n        mask_tried_ = true;\n        std::string why;\n        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts: %s\", why.c_str());\n        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts' packed videos: %s\", why.c_str());\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", "bool Compositor::mask_effects()\n{\n    if (!mask_tried_)\n        mask_tried_ = true;\n    /* A first attempt can lose a race with the display's shader compiler; while either mask\n     * effect is missing, try again a few times rather than leaving the mask off for the rest\n     * of the run. The log names the compiler's reason once. */\n    if ((!mask_fx_[0] || !mask_fx_[1]) && mask_retry_ < 8) {\n        std::string why;\n        mask_retry_++;\n        if (!mask_fx_[0])\n            mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why);\n        if (!mask_fx_[0] || !mask_fx_[1])\n            mask_fx_[1] = mask_fx_[0] ? gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why) : 0;\n        if (mask_retry_ == 1 && (!mask_fx_[0] || !mask_fx_[1]))\n            log_warn(\"compositor: no mask for hosts: %s\", why.c_str());\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", 'compositor.cpp mask retry');
     fs.writeFileSync(compPath, comp, 'utf8');
   }
 }

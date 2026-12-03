@@ -883,10 +883,7 @@ class OverlayRenderer {
         let maskModeNum = 0;
         if (canShaderHost && cleanMode === 'fullview_dials') {
             effectiveMode = 'fullview_dials';
-            /* The client sends mask_mode whenever it is given one, whether or not the renderer
-             * announced host_mask, so pass it from the first host op: waiting for that announcement
-             * tied the mask to a later re-send, and a host the renderer refused is never sent again. */
-            maskModeNum = 1;
+            maskModeNum = this.crHostMask ? 1 : 0;
         }
         this.hostModeActive = effectiveMode;
 
@@ -899,10 +896,7 @@ class OverlayRenderer {
         if (!this.cr) return;
 
         const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0');
-        /* mask diag: the client never sends a refused host again, so retry it a few times, slowly. */
-        const retryHost = this.hostRetryLeft > 0 && this.hostRefusedAt !== undefined &&
-            Date.now() - (this.hostLastSentAt || 0) >= 2000;
-        if (key === this.hostConfigKey && !retryHost) return;
+        if (key === this.hostConfigKey) return;
         this.hostConfigKey = key;
 
         if (wantsHost) {
@@ -911,14 +905,6 @@ class OverlayRenderer {
                     ? Object.assign(this._fullviewHostRect(), { mask_mode: maskModeNum, mask_feather: featherPx })
                     : this._fullviewHostRect();
                 this.cr.host('panel', hostOpts);
-                this.hostLastSentAt = Date.now();
-                if (retryHost) {
-                    this.hostRetryLeft -= 1;
-                    this._diagLines('E1', 'host retry, ' + this.hostRetryLeft + ' left');
-                }
-                /* mask diag: what we actually asked the renderer to host, and what we knew then. */
-                this._diagLines('A', JSON.stringify(hostOpts) + ' ready=' + this.ready + ' hm=' + this.crHostMask + ' hl=' + this.crHostLayers +
-                    ' st=' + this.hostingState + ' mode=' + effectiveMode + ' pa=' + Boolean(panelAllowed));
             }
         } else if (typeof this.cr.unhost === 'function') {
             this.cr.unhost('map');
@@ -956,12 +942,6 @@ class OverlayRenderer {
             } : null;
             this.wazeShowing = Boolean(st && st.state === 'showing' && (st.target === 'map' || st.target === 'panel'));
             if (this.wazeShowing) this.lastMapShownMs = nowMs;
-            /* mask diag: the tool's own view of whether a picture is up, and why not. */
-            const st0 = this.wazeStatus ? (this.wazeStatus.state + '/' + this.wazeStatus.target + '/' + (this.wazeStatus.reason || this.wazeStatus.error || '-')) : 'none';
-            if (st0 !== this._lastWazeDiag) {
-                this._lastWazeDiag = st0;
-                this._diagLines('D', st0 + ' showing=' + this.wazeShowing);
-            }
         } catch (e) {
             this.wazeStatus = null;
             this.wazeShowing = false;
@@ -984,74 +964,8 @@ class OverlayRenderer {
                     this.mapSlotLocked = false;
                 }
             }
-            /* mask diag: the renderer's own status text names the host's mask when it has one. */
-            const maskLines = lines.filter((l) => /hosts |mask/i.test(l));
-            const maskText = maskLines.join(' ').replace(/\s+/g, ' ').slice(0, 420);
-            /* mask diag: ok = the renderer names the host's mask, not-drawn = its effects are missing. */
-            this.crMaskState = /not drawn here/i.test(maskText) ? 'not-drawn' : (/its mask/i.test(maskText) ? 'ok' : 'none');
-            /* mask diag: the numbers the renderer holds, so a settings change can be watched on screen. */
-            const mm = /its mask (\d+) feather (\d+)/.exec(maskText);
-            this.crMaskInfo = mm ? (mm[1] + '/' + mm[2]) : '';
-            /* mask diag: whether the renderer put the mask on the video layer's quads. */
-            const mq = /; mask (q1|q0|fx0)/.exec(maskText);
-            if (mq) this.crMaskInfo += ':' + mq[1];
-            if (maskText && maskText !== this._lastCrMaskText) {
-                this._lastCrMaskText = maskText;
-                this._diagLines('B', maskText);
-            }
-            /* mask diag: cr=none means no host was named at all, so show what the status does hold. */
-            if (!maskText) {
-                const head = txt.replace(/\s+/g, ' ').trim().slice(0, 240);
-                if (head && head !== this._lastCrHead) {
-                    this._lastCrHead = head;
-                    this._diagLines('F', head);
-                }
-            }
         } catch (e) { /* keep cr.on('target') state when status.txt is absent */ }
         return this.mapSlotLocked;
-    }
-
-    /* mask diag: which component versions are actually running (a partial update must be visible). */
-    _readComponentVersions(nowMs) {
-        if (nowMs - (this.lastVerCheck || 0) < 10000) return;
-        this.lastVerCheck = nowMs;
-        const read = (dir, key) => {
-            try {
-                const j = JSON.parse(fs.readFileSync('/var/opt/' + dir + '/current/component.json', 'utf8'));
-                const v = j && (j.version || (j.component && j.component.version));
-                if (v) this[key] = String(v);
-            } catch (e) { /* not readable: leave it unset */ }
-        };
-        read('cluster-render', 'crVersion');
-        read('waze-on-cluster', 'wocVersion');
-    }
-
-    /* mask diag: the log view shows short lines, so diagnostics go out in 40-character pieces. */
-    _diagLines(tag, text) {
-        if (!this.log || !this.log.info) return;
-        const s = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim();
-        for (let i = 0, n = 0; i < s.length && n < 3; i += 40, n++)
-            this.log.info('md' + tag + (n + 1) + ' ' + s.slice(i, i + 40));
-    }
-
-    /* mask diag: the renderer's log says why its mask effects or mask quads were refused. */
-    _readClusterRenderLog(nowMs) {
-        if (nowMs - (this.lastCrLogCheck || 0) < 10000) return;
-        this.lastCrLogCheck = nowMs;
-        try {
-            const p = process.env.CLUSTER_RENDER_LOG_PATH || '/var/opt/cluster-render/log/cluster-render.log';
-            const lines = fs.readFileSync(p, 'utf8').slice(-40000).split(/\r?\n/).filter((l) => /mask/i.test(l));
-            const tail = lines.slice(-6).join(' ').replace(/\s+/g, ' ').slice(0, 420);
-            if (tail && tail !== this._lastCrMaskLog) {
-                this._lastCrMaskLog = tail;
-                this._diagLines('C', tail);
-            }
-        } catch (e) {
-            if (!this._crLogNote) {
-                this._crLogNote = true;
-                this._diagLines('C0', 'log unreadable ' + (e && e.message ? e.message : e));
-            }
-        }
     }
 
     _ensureLayer(name, opts) {
@@ -1159,8 +1073,6 @@ class OverlayRenderer {
             this.hostingState = (ev && ev.state) ? String(ev.state) : '';
             this.hostingReason = (ev && ev.reason) ? String(ev.reason) : '';
             this.hostConfigKey = '';
-            this.hostRetryLeft = undefined;   /* a state change means progress: drop the retry */
-            this.hostRefusedAt = undefined;
             if (this.hostingState !== prev && typeof this.onHostStateChange === 'function') {
                 try { this.onHostStateChange(); } catch (e) { /* ignore */ }
             }
@@ -1170,8 +1082,6 @@ class OverlayRenderer {
             const prev = this.mapHostedInto;
             this.mapHostedInto = (ev && ev.into) ? String(ev.into) : '';
             this.hostConfigKey = '';
-            this.hostRetryLeft = undefined;   /* the renderer hosts again: drop the retry */
-            this.hostRefusedAt = undefined;
             if (this.mapHostedInto !== prev && typeof this.onHostStateChange === 'function') {
                 try { this.onHostStateChange(); } catch (e) { /* ignore */ }
             }
@@ -1207,15 +1117,6 @@ class OverlayRenderer {
             const msg = op + ' ref=' + ref + ': ' + reason;
             if (this.refused.length < 16) this.refused.push(msg);
             this.log.warn('cluster-render refused ' + msg);
-            /* mask diag: short pieces for the log view, and a refused host is never sent again by the
-             * client, so ask _syncMapHost for a few rate-limited retries. */
-            this._diagLines('E', msg);
-            /* the status line is cut after a few tags on screen: keep a short reason for it too. */
-            this.refusalShort = (op + ':' + String(reason || '')).replace(/\s+/g, ' ').slice(0, 24);
-            if (op === 'host') {
-                this.hostRefusedAt = Date.now();
-                if (this.hostRetryLeft === undefined) this.hostRetryLeft = 5;
-            }
         });
         cr.connect();
     }
@@ -1260,8 +1161,6 @@ class OverlayRenderer {
         const lanesOn = Boolean((hn && hn.hasLanes) || t.navHasLanes);
 
         this._readClusterRenderStatus(now);
-        this._readClusterRenderLog(now);
-        this._readComponentVersions(now);
         const rawMapMode = (s.mapHostMode === 'native' || s.mapHostMode === 'off')
             ? 'native'
             : ((s.mapHostMode === 'center_panel' || s.mapHostMode === 'center') ? 'center_panel' : 'fullview_dials');
@@ -1612,9 +1511,6 @@ class OverlayRenderer {
             standbyRescue: this.standbyRescue,
             crHostLayers: this.crHostLayers,
             crHostMask: this.crHostMask,
-            crMask: (this.crMaskState || '?') + (this.crMaskInfo ? ':' + this.crMaskInfo : ''),
-            crVersion: this.crVersion || '',
-            refShort: this.refusalShort || '',
             crRenderState: this.crRenderState,
             bezelMaskMode: this.bezelMaskMode,
             clusterProfile: rawClusterProfile,

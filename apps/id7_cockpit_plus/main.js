@@ -562,11 +562,8 @@ mgu.run({
                 : (hostStateWord
                     ? ('host=' + hostStateWord + (sum.hostingReason ? '(' + sum.hostingReason + ')' : ''))
                     : ('host=' + (sum.hostModeActive || 'native')));
-            /* cr= carries the mask state; v= is the cluster-render version actually running. */
             const maskTag = (sum.crHostLayers && sum.bezelMaskMode && sum.bezelMaskMode !== 'off')
-                ? (' mask=' + sum.bezelMaskMode + (sum.crHostMask ? '(shader)' : '(hm=0)') +
-                    (sum.refShort ? ' ref=' + sum.refShort : '') + ' cr=' + (sum.crMask || '?') +
-                    (sum.crVersion ? ' v=' + sum.crVersion : ''))
+                ? (' mask=' + sum.bezelMaskMode + (sum.crHostMask ? '(shader)' : '(hm=0)'))
                 : '';
             const wocTag = sum.wazeStatus
                 ? ('woc=' + (sum.wazeStatus.state || '?') + '@' + (sum.wazeStatus.target || '?') + (sum.wazeStatus.error ? '(' + sum.wazeStatus.error + ')' : ''))
