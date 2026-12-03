@@ -896,7 +896,10 @@ class OverlayRenderer {
         if (!this.cr) return;
 
         const key = effectiveMode + '|' + maskModeNum + '|' + featherPx + '|' + (this.crHostMask ? '1' : '0');
-        if (key === this.hostConfigKey) return;
+        /* mask diag: the client never sends a refused host again, so retry it a few times, slowly. */
+        const retryHost = this.hostRetryLeft > 0 && this.hostRefusedAt !== undefined &&
+            Date.now() - (this.hostLastSentAt || 0) >= 2000;
+        if (key === this.hostConfigKey && !retryHost) return;
         this.hostConfigKey = key;
 
         if (wantsHost) {
@@ -905,6 +908,11 @@ class OverlayRenderer {
                     ? Object.assign(this._fullviewHostRect(), { mask_mode: maskModeNum, mask_feather: featherPx })
                     : this._fullviewHostRect();
                 this.cr.host('panel', hostOpts);
+                this.hostLastSentAt = Date.now();
+                if (retryHost) {
+                    this.hostRetryLeft -= 1;
+                    this._diagLines('E1', 'host retry, ' + this.hostRetryLeft + ' left');
+                }
                 /* mask diag: what we actually asked the renderer to host, and what we knew then. */
                 this._diagLines('A', JSON.stringify(hostOpts) + ' ready=' + this.ready + ' hm=' + this.crHostMask + ' hl=' + this.crHostLayers +
                     ' st=' + this.hostingState + ' mode=' + effectiveMode + ' pa=' + Boolean(panelAllowed));
@@ -981,6 +989,14 @@ class OverlayRenderer {
             if (maskText && maskText !== this._lastCrMaskText) {
                 this._lastCrMaskText = maskText;
                 this._diagLines('B', maskText);
+            }
+            /* mask diag: cr=none means no host was named at all, so show what the status does hold. */
+            if (!maskText) {
+                const head = txt.replace(/\s+/g, ' ').trim().slice(0, 240);
+                if (head && head !== this._lastCrHead) {
+                    this._lastCrHead = head;
+                    this._diagLines('F', head);
+                }
             }
         } catch (e) { /* keep cr.on('target') state when status.txt is absent */ }
         return this.mapSlotLocked;
@@ -1119,6 +1135,8 @@ class OverlayRenderer {
             this.hostingState = (ev && ev.state) ? String(ev.state) : '';
             this.hostingReason = (ev && ev.reason) ? String(ev.reason) : '';
             this.hostConfigKey = '';
+            this.hostRetryLeft = undefined;   /* a state change means progress: drop the retry */
+            this.hostRefusedAt = undefined;
             if (this.hostingState !== prev && typeof this.onHostStateChange === 'function') {
                 try { this.onHostStateChange(); } catch (e) { /* ignore */ }
             }
@@ -1128,6 +1146,8 @@ class OverlayRenderer {
             const prev = this.mapHostedInto;
             this.mapHostedInto = (ev && ev.into) ? String(ev.into) : '';
             this.hostConfigKey = '';
+            this.hostRetryLeft = undefined;   /* the renderer hosts again: drop the retry */
+            this.hostRefusedAt = undefined;
             if (this.mapHostedInto !== prev && typeof this.onHostStateChange === 'function') {
                 try { this.onHostStateChange(); } catch (e) { /* ignore */ }
             }
@@ -1163,6 +1183,13 @@ class OverlayRenderer {
             const msg = op + ' ref=' + ref + ': ' + reason;
             if (this.refused.length < 16) this.refused.push(msg);
             this.log.warn('cluster-render refused ' + msg);
+            /* mask diag: short pieces for the log view, and a refused host is never sent again by the
+             * client, so ask _syncMapHost for a few rate-limited retries. */
+            this._diagLines('E', msg);
+            if (op === 'host') {
+                this.hostRefusedAt = Date.now();
+                if (this.hostRetryLeft === undefined) this.hostRetryLeft = 5;
+            }
         });
         cr.connect();
     }
