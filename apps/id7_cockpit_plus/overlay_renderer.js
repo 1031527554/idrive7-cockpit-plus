@@ -1006,7 +1006,7 @@ class OverlayRenderer {
     _diagLines(tag, text) {
         if (!this.log || !this.log.info) return;
         const s = String(text === undefined || text === null ? '' : text).replace(/\s+/g, ' ').trim();
-        for (let i = 0, n = 0; i < s.length && n < 8; i += 40, n++)
+        for (let i = 0, n = 0; i < s.length && n < 3; i += 40, n++)
             this.log.info('md' + tag + (n + 1) + ' ' + s.slice(i, i + 40));
     }
 
@@ -1186,6 +1186,8 @@ class OverlayRenderer {
             /* mask diag: short pieces for the log view, and a refused host is never sent again by the
              * client, so ask _syncMapHost for a few rate-limited retries. */
             this._diagLines('E', msg);
+            /* the status line is cut after a few tags on screen: keep a short reason for it too. */
+            this.refusalShort = (op + ':' + String(reason || '')).replace(/\s+/g, ' ').slice(0, 24);
             if (op === 'host') {
                 this.hostRefusedAt = Date.now();
                 if (this.hostRetryLeft === undefined) this.hostRetryLeft = 5;
@@ -1586,6 +1588,7 @@ class OverlayRenderer {
             crHostLayers: this.crHostLayers,
             crHostMask: this.crHostMask,
             crMask: this.crMaskState || '?',
+            refShort: this.refusalShort || '',
             crRenderState: this.crRenderState,
             bezelMaskMode: this.bezelMaskMode,
             clusterProfile: rawClusterProfile,
