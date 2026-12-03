@@ -18,8 +18,8 @@ const UPSTREAM_PINS = {
   idriveAppsCommit: '1ad0d6d43e255815f09759a58179891f4de921ae',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '92de68eb324bbfea0ea0ce6c592e94129d29a341',
-  clusterRenderVersion: '2.10.6',
-  wazeOnClusterVersion: '2.10.6',
+  clusterRenderVersion: '2.10.7',
+  wazeOnClusterVersion: '2.10.7',
   robertnWazeAppVersion: '0.6.20',
   mguRenderVersion: '0.6.26'
 };
@@ -591,6 +591,8 @@ function patchHostVideoMask(crDir) {
 
 
 
+
+
 /* Diagnostics for the FullView mask: the status text names the host's mask, and a failed
  * mask-effect compile is retried (bounded) instead of being latched off, with the display's
  * reason in the log. Added by this fork; upstream Cockpit+ keeps the one-shot attempt. */
@@ -625,13 +627,30 @@ function patchMaskDiagnostics(crDir) {
   const srvPath = path.join(crDir, 'src', 'server.cpp');
   let srv = fs.readFileSync(srvPath, 'utf8');
   if (srv.indexOf('its mask %u feather %u') === -1 && srv.indexOf("    if (lh.live)\n        text += \"; live\";") !== -1) {
-    srv = replaceExactOrThrow(srv, "    if (lh.live)\n        text += \"; live\";", "    if (h.edge.has_mask()) {\n        std::snprintf(b, sizeof b, \", its mask %u feather %u\", h.edge.mask_mode, h.edge.mask_feather);\n        text += b;\n    }\n    if (lh.live)\n        text += \"; live\";", 'server.cpp layer host mask');
+    srv = replaceExactOrThrow(srv, "    if (lh.live)\n        text += \"; live\";", "    if (h.edge.has_mask()) {\n        std::snprintf(b, sizeof b, \", its mask %u feather %u\", h.edge.mask_mode, h.edge.mask_feather);\n        text += b;\n        /* fork probe: is the mask really on the video layer's quads? */\n        const int ms = comp_->host_mask_state(hosted, owner);\n        if (ms)\n            text += ms == 1 ? \"; mask fx0\" : (ms == 2 ? \"; mask q1\" : \"; mask q0\");\n    }\n    if (lh.live)\n        text += \"; live\";", 'server.cpp layer host mask');
     fs.writeFileSync(srvPath, srv, 'utf8');
   }
   srv = fs.readFileSync(srvPath, 'utf8');
   if (srv.indexOf('the op carries mask_mode') === -1 && srv.indexOf("    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {") !== -1) {
     srv = replaceExactOrThrow(srv, "    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {", "    if (ev[5] > 0)\n        log_info(\"host: the op carries mask_mode %u feather %u for %s\", (uint32_t)ev[5], (uint32_t)ev[6],\n                 slots_->targets()[hosted].name.c_str());\n    if (from_layers ? !comp_->host_layers(c.id, into, hosted, h, &err) : !comp_->host(c.id, scene, hosted, h, &err)) {", 'server.cpp host op mask log');
     fs.writeFileSync(srvPath, srv, 'utf8');
+  }
+  const vhPath = path.join(crDir, 'src', 'video_layer.h');
+  let vh = fs.readFileSync(vhPath, 'utf8');
+  if (vh.indexOf('mask_on_quads') === -1 && vh.indexOf("    bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas = 0, int mask_block = 0);") !== -1) {
+    vh = replaceExactOrThrow(vh, "    bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas = 0, int mask_block = 0);", "    bool set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas = 0, int mask_block = 0);\n    /* fork probe: what the layer did with the mask (the host status text reports it) */\n    bool mask_on_quads() const { return masked_quads_; }\n    bool mask_effects_ready() const { return mask_fx_[0] != 0 && mask_fx_[1] != 0; }", 'video_layer.h mask probe');
+    fs.writeFileSync(vhPath, vh, 'utf8');
+  }
+  const chPath = path.join(crDir, 'src', 'compositor.h');
+  let ch = fs.readFileSync(chPath, 'utf8');
+  if (ch.indexOf('host_mask_state') === -1 && ch.indexOf("    const std::map<std::pair<int, uint64_t>, LayerHost> &layer_hosts() const { return layer_hosts_; }") !== -1) {
+    ch = replaceExactOrThrow(ch, "    const std::map<std::pair<int, uint64_t>, LayerHost> &layer_hosts() const { return layer_hosts_; }", "    const std::map<std::pair<int, uint64_t>, LayerHost> &layer_hosts() const { return layer_hosts_; }\n    /* fork probe: 0 no video layer, 1 mask effects missing, 2 mask on the quads, 3 quads without it */\n    int host_mask_state(int hosted, uint64_t owner) const;", 'compositor.h mask probe');
+    fs.writeFileSync(chPath, ch, 'utf8');
+  }
+  comp = fs.readFileSync(compPath, 'utf8');
+  if (comp.indexOf('host_mask_state') === -1 && comp.indexOf("const Compositor::LayerHost *Compositor::layer_host_of(int ti, const Entry &e) const") !== -1) {
+    comp = replaceExactOrThrow(comp, "const Compositor::LayerHost *Compositor::layer_host_of(int ti, const Entry &e) const", "/* fork probe: 0 no video layer hosted, 1 mask effects missing, 2 mask on the quads, 3 quads without it */\nint Compositor::host_mask_state(int hosted, uint64_t owner) const\n{\n    const std::string &want = slots_->targets()[hosted].name;\n    for (const auto &kv : layers_) {\n        const Entry &e = kv.second;\n        if (e.layer->layer_kind() != LayerKind::Video || e.owner == owner || e.layer->params.hosted != want)\n            continue;\n        const VideoLayer *v = static_cast<const VideoLayer *>(e.layer.get());\n        if (!v->mask_effects_ready())\n            return 1;\n        return v->mask_on_quads() ? 2 : 3;\n    }\n    return 0;\n}\n\nconst Compositor::LayerHost *Compositor::layer_host_of(int ti, const Entry &e) const", 'compositor.cpp host_mask_state');
+    fs.writeFileSync(compPath, comp, 'utf8');
   }
 }
 
@@ -692,6 +711,8 @@ function patchIdriveApps(rootDir) {
   patchMapGeometry(crDir);
   // 1b. Embed alpha-cutout dial/bezel mask + discard directly in video shaders so KOMBI4 dials stay 100% intact
   patchHostVideoMask(crDir);
+  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
+  patchMaskDiagnostics(crDir);
   // 1c. Diagnostics: the mask must not stay silently off (status + retry)
   patchMaskDiagnostics(crDir);
   // 1c. Diagnostics: the mask must not stay silently off (status + retry)

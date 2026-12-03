@@ -992,6 +992,9 @@ class OverlayRenderer {
             /* mask diag: the numbers the renderer holds, so a settings change can be watched on screen. */
             const mm = /its mask (\d+) feather (\d+)/.exec(maskText);
             this.crMaskInfo = mm ? (mm[1] + '/' + mm[2]) : '';
+            /* mask diag: whether the renderer put the mask on the video layer's quads. */
+            const mq = /; mask (q1|q0|fx0)/.exec(maskText);
+            if (mq) this.crMaskInfo += ':' + mq[1];
             if (maskText && maskText !== this._lastCrMaskText) {
                 this._lastCrMaskText = maskText;
                 this._diagLines('B', maskText);
