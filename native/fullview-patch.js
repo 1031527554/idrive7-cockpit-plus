@@ -15,11 +15,11 @@ const path = require('path');
 
 const UPSTREAM_PINS = {
   idriveAppsRepo: 'robertnisipeanu/idrive-apps',
-  idriveAppsCommit: '1ad0d6d43e255815f09759a58179891f4de921ae',
+  idriveAppsCommit: '9da968c8644ef4f6bcce174b0836f9f24d8db7fb',
   mguStoreRepo: 'robertnisipeanu/mgu-store',
   mguStoreCommit: '92de68eb324bbfea0ea0ce6c592e94129d29a341',
-  clusterRenderVersion: '2.10.10',
-  wazeOnClusterVersion: '2.10.10',
+  clusterRenderVersion: '2.11.0',
+  wazeOnClusterVersion: '2.11.0',
   robertnWazeAppVersion: '0.6.20',
   mguRenderVersion: '0.6.26'
 };
@@ -574,67 +574,6 @@ function patchHostVideoMask(crDir) {
   }
 }
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-/* The two native fixes this fork carries (upstream Cockpit+ has neither):
- *  - the mask and edge shaders ask for highp unconditionally, which a display whose fragment
- *    pipeline has no highp refuses, leaving the mask off for good. They now use the guard
- *    upstream's own text shader uses, so they compile as mediump where highp is missing.
- *  - set_edge() rebuilds the mask quads while the host asks for a mask, so one refused quad
- *    does not leave a hard-edged rectangle for the rest of the run. */
-function patchMaskDiagnostics(crDir) {
-  const vlPath = path.join(crDir, 'src', 'video_layer.cpp');
-  let vl = fs.readFileSync(vlPath, 'utf8');
-  if (vl.indexOf('GL_FRAGMENT_PRECISION_HIGH') === -1) {
-    const hp = vl.split("precision highp float;").length - 1;
-    if (hp > 0) vl = vl.split("precision highp float;").join("#ifdef GL_FRAGMENT_PRECISION_HIGH\nprecision highp float;\n#else\nprecision mediump float;\n#endif");
-  }
-  if (vl.indexOf('#include "log.h"') === -1 && vl.indexOf('#include "video_layer.h"') !== -1) {
-    vl = replaceExactOrThrow(vl, '#include "video_layer.h"', '#include "video_layer.h"\n#include "log.h"', 'video_layer.cpp log.h');
-  }
-  if (vl.indexOf('mask_due') === -1) {
-    vl = replaceExactOrThrow(vl, "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    if (e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", "bool VideoLayer::set_edge(const VideoEdge &e, int atlas_effect, int block_effect, int mask_atlas, int mask_block)\n{\n    /* A mask the quads did not take (a refused uniform, a lost race with the display) leaves\n     * masked_quads_ false: try again rather than staying a hard-edged rectangle for the run. */\n    const bool mask_due = e.has_mask() && !masked_quads_ && e == edge_;\n    if (!mask_due && e == edge_ && (!e.on() || (atlas_effect == edge_fx_[0] && block_effect == edge_fx_[1])) &&\n        (!e.has_mask() || (mask_atlas == mask_fx_[0] && mask_block == mask_fx_[1])))\n        return false;\n    edge_ = e;\n    edge_fx_[0] = atlas_effect;\n    edge_fx_[1] = block_effect;\n    mask_fx_[0] = mask_atlas;\n    mask_fx_[1] = mask_block;\n    if (g_) {\n        const bool want_mask = edge_.has_mask() && mask_fx_[0] && (!p_.pan_blocks || mask_fx_[1]);\n        if (want_mask != masked_quads_ && atlas_quad_) {\n            g_->drop_quad(atlas_quad_);\n            atlas_quad_ = 0;\n            if (block_quad_) {\n                g_->drop_quad(block_quad_);\n                block_quad_ = 0;\n            }\n            make_atlas_quads(g_);\n            if (p_.pan_blocks && block_buf_[0]) {\n                make_block_quads(g_);\n                if (block_quad_ && block_bank_)\n                    g_->texture(block_quad_, \"u_image\", block_buf_[block_bank_]);\n            }\n            show_quads(blocks_shown_);\n            if (want_mask && !masked_quads_)\n                log_warn(\"video: the host's mask quads were refused: drawn unmasked\");\n            set_opacity();\n        } else if (masked_quads_) {\n            set_mask();\n        }\n        drop_edge_quads();\n        make_edge_quads();\n    }\n    return true;\n}", 'video_layer.cpp mask retry');
-  }
-  fs.writeFileSync(vlPath, vl, 'utf8');
-  const compHPath = path.join(crDir, 'src', 'compositor.h');
-  let compH = fs.readFileSync(compHPath, 'utf8');
-  if (compH.indexOf('mask_retry_') === -1) {
-    compH = replaceExactOrThrow(compH, "    int mask_fx_[2] = {0, 0};\n    bool mask_tried_ = false;", "    int mask_fx_[2] = {0, 0};\n    bool mask_tried_ = false;\n    int mask_retry_ = 0;   /* failed mask-effect compiles so far (mask_effects) */", 'compositor.h mask retry');
-    fs.writeFileSync(compHPath, compH, 'utf8');
-  }
-  const compPath = path.join(crDir, 'src', 'compositor.cpp');
-  let comp = fs.readFileSync(compPath, 'utf8');
-  if (comp.indexOf('mask_retry_') === -1) {
-    comp = replaceExactOrThrow(comp, "bool Compositor::mask_effects()\n{\n    if (!mask_tried_) {\n        mask_tried_ = true;\n        std::string why;\n        if (!(mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts: %s\", why.c_str());\n        else if (!(mask_fx_[1] = gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why)))\n            log_warn(\"compositor: no mask for hosts' packed videos: %s\", why.c_str());\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", "bool Compositor::mask_effects()\n{\n    if (!mask_tried_)\n        mask_tried_ = true;\n    /* A first attempt can lose a race with the display's shader compiler; while either mask\n     * effect is missing, try again a few times rather than leaving the mask off for the rest\n     * of the run. The log names the compiler's reason once. */\n    if ((!mask_fx_[0] || !mask_fx_[1]) && mask_retry_ < 8) {\n        std::string why;\n        mask_retry_++;\n        if (!mask_fx_[0])\n            mask_fx_[0] = gpu_->effect(kQuadVertexShader, kMaskAtlasFragmentShader, &why);\n        if (!mask_fx_[0] || !mask_fx_[1])\n            mask_fx_[1] = mask_fx_[0] ? gpu_->effect(kQuadVertexShader, kMaskBlockFragmentShader, &why) : 0;\n        if (mask_retry_ == 1 && (!mask_fx_[0] || !mask_fx_[1]))\n            log_warn(\"compositor: no mask for hosts: %s\", why.c_str());\n    }\n    return mask_fx_[0] != 0 && mask_fx_[1] != 0;\n}", 'compositor.cpp mask retry');
-    fs.writeFileSync(compPath, comp, 'utf8');
-  }
-}
-
 function patchNativeMapZoom(wocDir) {
   const mfPath = path.join(wocDir, 'src', 'map_feed.cpp');
   if (!fs.existsSync(mfPath)) return;
@@ -692,32 +631,6 @@ function patchIdriveApps(rootDir) {
   patchMapGeometry(crDir);
   // 1b. Embed alpha-cutout dial/bezel mask + discard directly in video shaders so KOMBI4 dials stay 100% intact
   patchHostVideoMask(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
-  // 1c. Diagnostics: the mask must not stay silently off (status + retry)
-  patchMaskDiagnostics(crDir);
 
   // 2. Bump cluster-render SemVer cleanly (> 2.0.29 forks) & ensure uninstallable in MGU Store
   const crCompPath = path.join(crDir, 'component.json');
@@ -742,15 +655,10 @@ function patchIdriveApps(rootDir) {
   const patchdPath = path.join(wocDir, 'patch', 'patchd.js');
   let patchd = fs.readFileSync(patchdPath, 'utf8');
   if (patchd.indexOf('COCKPIT_FULLVIEW_RES') === -1) {
-    // Upstream's planArgs lost its `unproven` parameter (the caller passes that flag to the
-    // applier now), so both signatures are accepted: the pinned upstream's and the older one.
-    const planSigNew = 'function planArgs(panel, mode) {';
-    const planSigOld = 'function planArgs(panel, mode, unproven) {';
-    if (patchd.indexOf(planSigNew) === -1 && patchd.indexOf(planSigOld) === -1) {
-      throw new Error('fullview-patch: expected snippet not found in patch/patchd.js');
-    }
-    const planSig = patchd.indexOf(planSigNew) !== -1 ? planSigNew : planSigOld;
-    const resHelper = [
+    patchd = replaceExactOrThrow(
+      patchd,
+      'function planArgs(panel, mode, unproven) {',
+      [
         'function cockpitFullviewResArgs() {',
         '    try {',
         "        var cf = fs.existsSync('/var/opt/waze-on-cluster/current/waze-on-cluster.conf')",
@@ -762,21 +670,17 @@ function patchIdriveApps(rootDir) {
         '    } catch (e) {}',
         '    return [];',
         '}',
-        '/* COCKPIT_FULLVIEW_RES */'
-      ].join('\n');
-    patchd = replaceExactOrThrow(patchd, planSig, resHelper + '\n' + planSig, 'patch/patchd.js');
-
-    /* The line keeps its own semicolon, so each variant gets a complete replacement line. */
-    const argsNew = "    var args = ['--panel', panel, '--coding', CODING];";
-    const argsOld = "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []);";
-    if (patchd.indexOf(argsNew) !== -1) {
-      patchd = replaceExactOrThrow(patchd, argsNew, "    var args = ['--panel', panel, '--coding', CODING].concat(panel === 'high' ? cockpitFullviewResArgs() : []);", 'patch/patchd.js args');
-    } else if (patchd.indexOf(argsOld) !== -1) {
-      patchd = replaceExactOrThrow(patchd, argsOld, "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []).concat(panel === 'high' ? cockpitFullviewResArgs() : []);", 'patch/patchd.js args');
-    } else {
-      throw new Error('fullview-patch: expected snippet not found in patch/patchd.js args');
-    }
-
+        '/* COCKPIT_FULLVIEW_RES */',
+        'function planArgs(panel, mode, unproven) {'
+      ].join('\n'),
+      'patch/patchd.js'
+    );
+    patchd = replaceExactOrThrow(
+      patchd,
+      "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []);",
+      "    var args = ['--panel', panel, '--coding', CODING].concat(unproven ? ['--unproven'] : []).concat(panel === 'high' ? cockpitFullviewResArgs() : []);",
+      'patch/patchd.js args'
+    );
     if (patchd.indexOf('var keep = rec && rec.enabled === true && Array.isArray(rec.args) && rec.args.length ? rec.args : null;') !== -1) {
       patchd = replaceExactOrThrow(
         patchd,
